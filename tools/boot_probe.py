@@ -110,7 +110,27 @@ MILESTONES = [
 ]
 
 
-def boot(run, elf, mode, seconds=30, driver='auto'):
+def frame_summary(path):
+    if not path.is_file():
+        return {"captured": False}
+    with path.open("rb") as f:
+        try:
+            if f.readline().strip() != b"P6":
+                raise ValueError("Invalid PPM magic")
+            w, h = map(int, f.readline().split())
+            if not (0 < w <= 8192 and 0 < h <= 8192) or f.readline().strip() != b"255":
+                raise ValueError("Invalid PPM dimensions or depth")
+            data = f.read(w * h * 3 + 1)
+            if len(data) != w * h * 3:
+                raise ValueError("Incomplete PPM")
+        except ValueError:
+            return {"captured": False, "incomplete": True}
+    nonblack = sum(any(data[i:i+3]) for i in range(0, len(data), 3))
+    return {"captured": True, "width": w, "height": h, "nonblack_pixels": nonblack,
+            "total_pixels": w*h, "all_black": nonblack == 0}
+
+
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
     elf, _ = verified_elf(elf)
     report = json.loads((run / "runtime_build_status.json").read_text())
     if not report.get("linked"):
@@ -137,7 +157,11 @@ def boot(run, elf, mode, seconds=30, driver='auto'):
                PS3_HDD1_ROOT=str(workspace / "cache"), PS3_DEV_FLASH=str(workspace / "flash"),
                PS3_STDIO_UNBUFFERED="1",
                PS3_TITLE="Skyforged — Heavenly Sword", PS3RECOMP_VK_WINDOW="1",
-               PS3RECOMP_FULLSCREEN="0", PS3RECOMP_VK_FULLSCREEN="0")
+               PS3RECOMP_FULLSCREEN="0", PS3RECOMP_VK_FULLSCREEN="0",
+               PS3RECOMP_RSX_ENGINE=engine, PS3RECOMP_VK_FPS="1")
+    if mode != "launch-game":
+        env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
+                   PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
     if driver == "auto":
         env.pop("SDL_VIDEODRIVER", None)
     else:
@@ -156,6 +180,7 @@ def boot(run, elf, mode, seconds=30, driver='auto'):
     window_driver = None
     swapchain = None
     headless = False
+    last_fps = None
     progress(0, len(MILESTONES), "Starting native process (boot milestones, not game completion)")
     print("Boot log: " + str(out / "boot.log"), flush=True)
     with (out / "boot.log").open("w", encoding="utf-8") as log:
@@ -186,6 +211,8 @@ def boot(run, elf, mode, seconds=30, driver='auto'):
             m = re.search(r"window swapchain (\d+x\d+, \d+ images, format \d+)", line)
             if m:
                 swapchain = m.group(1)
+            if "[RSX FPS]" in line:
+                last_fps = line.strip()[:300]
             if "window disabled, continuing headless" in line:
                 headless = True
             if size < 16 * 1024 * 1024:
@@ -223,7 +250,8 @@ def boot(run, elf, mode, seconds=30, driver='auto'):
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
                    window_requested=True, swapchain=swapchain, headless_fallback=headless,
-                   visible_window_verified=False, milestones=sorted(seen),
+                   visible_window_verified=False, requested_rsx_engine=engine, last_rsx_fps=last_fps,
+                   frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
     write_report(out, "boot_status.json", summary)
@@ -241,6 +269,7 @@ def main():
     parser.add_argument("--update", default="")
     parser.add_argument("--seconds", type=int, choices=[30,60,120,180,300], default=30)
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
+    parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     a = parser.parse_args()
     try:
         run = completed_run(a.run)
@@ -249,7 +278,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
