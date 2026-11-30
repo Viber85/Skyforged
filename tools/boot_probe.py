@@ -110,6 +110,55 @@ MILESTONES = [
 ]
 
 
+def shader_build_status(build_dir):
+    """Inspect generated build metadata, not installed packages or the linked binary."""
+    cache = build_dir / "CMakeCache.txt"
+    glslang_dir = None
+    if cache.is_file():
+        for line in cache.read_text(errors="replace").splitlines():
+            if line.startswith("glslang_DIR:"):
+                value = line.partition("=")[2]
+                glslang_dir = bool(value and not value.endswith("-NOTFOUND"))
+                break
+    defines = "PS3RECOMP_HAVE_SPIRV_TRANSLATION"
+    compiled = None
+    commands = build_dir / "compile_commands.json"
+    if commands.is_file():
+        try:
+            rows = json.loads(commands.read_text())
+            matches = [r for r in rows if Path(r.get("file", "")).name == "rsx_shader_spirv.cpp"]
+            if matches:
+                compiled = any(defines in (r.get("command", "") + " ".join(r.get("arguments", []))) for r in matches)
+        except (ValueError, TypeError, OSError):
+            pass
+    if compiled is None:
+        for path in build_dir.rglob("flags.make"):
+            if path.parent.name != "ps3recomp_runtime.dir":
+                continue
+            flags = path.read_text(errors="replace")
+            if defines in flags:
+                compiled = True
+                break
+            if "rsx_shader_spirv.cpp" in flags:
+                compiled = False
+    return {"glslang_cmake_found": glslang_dir, "translation_build_flag": compiled}
+
+
+def observe_shader_line(line, shaders, pipelines):
+    if "guest programs: on (HLSL -> SPIR-V through glslang)" in line:
+        shaders["initialized"] = True
+    if "guest programs: setup failed" in line:
+        shaders["setup_failed"] = True
+    if "[RSX vulkan]" in line and "translation failed:" in line:
+        shaders["translation_errors"] += 1
+    if "[RSX vulkan]" in line and ("vkCreateGraphicsPipelines failed" in line or "vkCreateShaderModule failed" in line):
+        shaders["vulkan_creation_errors"] += 1
+    m = re.search(r"\[rsx engine\] pipeline ([0-9a-fA-F]+):.* -> (ok|FAILED \(draw dropped\))", line)
+    if m:
+        pipelines[m.group(1).lower()] = m.group(2) == "ok"
+        shaders["pipeline_success_events" if pipelines[m.group(1).lower()] else "pipeline_failure_events"] += 1
+
+
 def frame_summary(path):
     if not path.is_file():
         return {"captured": False}
@@ -158,7 +207,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
                PS3_STDIO_UNBUFFERED="1",
                PS3_TITLE="Skyforged — Heavenly Sword", PS3RECOMP_VK_WINDOW="1",
                PS3RECOMP_FULLSCREEN="0", PS3RECOMP_VK_FULLSCREEN="0",
-               PS3RECOMP_RSX_ENGINE=engine, PS3RECOMP_VK_FPS="1")
+               PS3RECOMP_RSX_ENGINE=engine, PS3RECOMP_VK_FPS="1",
+               PS3RECOMP_VK_GUEST_PROGRAMS="1")
     if mode != "launch-game":
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
@@ -181,7 +231,17 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
     swapchain = None
     headless = False
     last_fps = None
-    progress(0, len(MILESTONES), "Starting native process (boot milestones, not game completion)")
+    shaders = dict(requested=True, initialized=False, setup_failed=False,
+                   translation_errors=0, vulkan_creation_errors=0,
+                   pipeline_success_events=0, pipeline_failure_events=0,
+                   **shader_build_status(run / "runtime_build"))
+    pipelines = {}
+    milestones = MILESTONES + [("guest programs: on (HLSL -> SPIR-V through glslang)", "Guest shaders initialized")]
+    if engine == "dispatch":
+        milestones = [(token, label) for token, label in milestones if label != "First RSX draw command"]
+        milestones.append((" -> ok", "First dispatch pipeline created"))
+    print("Guest shaders requested; build metadata: " + json.dumps(shaders), flush=True)
+    progress(0, len(milestones), "Starting native process (boot milestones, not game completion)")
     print("Boot log: " + str(out / "boot.log"), flush=True)
     with (out / "boot.log").open("w", encoding="utf-8") as log:
         proc = subprocess.Popen(args, cwd=out, env=env, stdout=subprocess.PIPE,
@@ -222,10 +282,13 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
             elif not truncated:
                 log.write("\n[Skyforged] log capped at 16 MiB; counters continue.\n")
                 truncated = True
-            for token, label in MILESTONES:
+            observe_shader_line(line, shaders, pipelines)
+            for token, label in milestones:
+                if label == "First dispatch pipeline created" and "[rsx engine] pipeline " not in line:
+                    continue
                 if token in line and label not in seen:
                     seen.add(label)
-                    progress(len(seen), len(MILESTONES), label)
+                    progress(len(seen), len(milestones), label)
             for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed"):
                 if tag in line:
                     counts[tag] += 1
@@ -245,13 +308,20 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
         if timer:
             timer.cancel()
             timer.join()
+    shaders["distinct_successful_pipelines"] = sum(pipelines.values())
+    shaders["distinct_failed_pipelines"] = sum(not ok for ok in pipelines.values())
+    shaders["status"] = ("initialized" if shaders["initialized"] else
+                         "setup_failed" if shaders["setup_failed"] else "not_observed")
+    if not shaders["initialized"]:
+        print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
+    print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     summary = dict(mode=mode, return_code=code, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
                    window_requested=True, swapchain=swapchain, headless_fallback=headless,
                    visible_window_verified=False, requested_rsx_engine=engine, last_rsx_fps=last_fps,
-                   frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
+                   shaders=shaders, frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
     write_report(out, "boot_status.json", summary)
