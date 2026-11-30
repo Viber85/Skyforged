@@ -16,6 +16,7 @@ from validate_build import completed_run, write_report
 from lift_fixes import EXPECTED_SHA
 from progress import progress
 from boot_observer import BootObserver
+from stall_probe import Debugger
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -213,7 +214,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                PS3RECOMP_VK_GUEST_PROGRAMS="1")
     if detailed and mode != "launch-game":
         (out/"missing-spu").mkdir()
-        env.update(FS_READ_ALL="1", FS_READ_PATH="1", SPU_DUMP_MISS=str(out/"missing-spu"))
+        env.update(FS_READ_ALL="1", FS_READ_PATH="1", SPU_DUMP_MISS=str(out/"missing-spu"),
+                   SPURS_PM_TRACE="1", SPURS_EF_STATS="1")
     if mode != "launch-game":
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
@@ -258,9 +260,15 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     progress(0, len(milestones), "Starting native process (boot milestones, not game completion)")
     print("Boot log: " + str(out / "boot.log"), flush=True)
     with (out / "boot.log").open("w", encoding="utf-8") as log:
-        proc = subprocess.Popen(args, cwd=out, env=env, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
-        observer = BootObserver(out, proc, started) if detailed and mode != "launch-game" else None
+        debugger = Debugger(out) if detailed and mode != "launch-game" else None
+        try:
+            proc = subprocess.Popen(debugger.wrap(args) if debugger else args, cwd=out, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
+        except BaseException:
+            if debugger:
+                debugger.close()
+            raise
+        observer = BootObserver(out, proc, started, debugger) if debugger else None
         def expire():
             if proc.poll() is not None:
                 return
@@ -334,6 +342,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             timer.cancel()
             timer.join()
         observation = observer.finish() if observer else None
+        if observation and observation.get("stall"):
+            print("Stall diagnostics: "+json.dumps(observation["stall"]), flush=True)
     shaders["distinct_successful_pipelines"] = sum(pipelines.values())
     shaders["distinct_failed_pipelines"] = sum(not ok for ok in pipelines.values())
     shaders["status"] = ("initialized" if shaders["initialized"] else
