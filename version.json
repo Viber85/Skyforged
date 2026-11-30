@@ -1,5 +1,5 @@
 {
-  "version": "0.0.10",
+  "version": "0.0.11",
   "impact": "launcher",
-  "notes": "Enable original PS3 guest shaders. Diagnose glslang support, shader initialization, translation and pipeline creation. Reuse existing runtime first; rebuild only if translation support is missing."
+  "notes": "SDL2 controller discovery, 15-second live input test, optional vibration test, virtual PS3 Cross/Start and other buttons through existing PAD_FILE protocol. No runtime rebuild required."
 }
