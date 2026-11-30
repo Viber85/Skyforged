@@ -182,13 +182,13 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False):
     elf, _ = verified_elf(elf)
-    report = json.loads((run / ("optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
+    report = json.loads((run / ("optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous") else "runtime_build_policy" if variant == "policy" else "runtime_build")
-    binary = build_dir / ("MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
+    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle") else "runtime_build_policy" if variant == "policy" else "runtime_build")
+    binary = build_dir / ("MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
@@ -209,6 +209,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     env = os.environ.copy()
     # Explicitly disable the upstream redirected-stderr verbose default in quiet mode.
     env["PS3_VERBOSE"] = "1" if detailed and mode != "launch-game" else "0"
+    env["SPURS_IDLE_PROBE"] = "0" if real_admission else "1"
+    print("SPURS admission: " + ("ready-count / signal" if real_admission else "legacy idle probes"), flush=True)
     for key in ("FS_READ_ALL","FS_READ_PATH","SPU_DUMP_MISS","SPURS_PM_TRACE","SPURS_EF_STATS","MUTEX_WATCH","SPU_DMA_REPEAT_LOG","LV2_ERRDBG","PS3RECOMP_VK_DUMP","PS3RECOMP_VK_DUMP_EVERY"):
         env.pop(key, None)
     env.update(PS3_VFS_ROOT=str(workspace / "disc"), PS3_HDD0_ROOT=str(workspace / "hdd0"),
@@ -275,7 +277,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     progress(0, len(milestones), "Starting native process (boot milestones, not game completion)")
     print("Boot log: " + str(out / "boot.log"), flush=True)
     with (out / "boot.log").open("w", encoding="utf-8") as log:
-        log.write("[Skyforged] boot_id=" + out.name + " runtime_patch=" + json.dumps(report.get("runtime_patch")) + "\n")
+        log.write("[Skyforged] boot_id=" + out.name + " runtime_patch=" + json.dumps(report.get("runtime_patch")) + " spurs_admission=" + ("ready-count" if real_admission else "legacy") + "\n")
         log.flush()
         crash = CrashDebugger(out) if crash_debug and mode != "launch-game" else None
         debugger = Debugger(out) if detailed and mode != "launch-game" else None
@@ -352,7 +354,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 if token in line and label not in seen:
                     seen.add(label)
                     progress(len(seen), len(milestones), label)
-            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed", "[sky-spu] bind", "[sky-spu] receive wait", "[sky-spu] receive reply", "[sky-spu-life] stop requested", "[sky-spu-life] reaped", "[sky-spu-life] terminated", "[sky-spu-life] stop timeout", "[dma-repeat]", "identical transfers"):
+            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed", "[sky-spu] bind", "[sky-spu] receive wait", "[sky-spu] receive reply", "[sky-spu-life] stop requested", "[sky-spu-life] reaped", "[sky-spu-life] terminated", "[sky-spu-life] stop timeout", "[sky-task] dispatch", "[sky-memory]", "[dma-repeat]", "identical transfers"):
                 if tag in line:
                     counts[tag] += 1
             m = re.search(r"\[RSX\] unknown method (0x[0-9A-Fa-f]+)", line)
@@ -394,7 +396,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -420,9 +422,10 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
-    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous"], default="baseline")
+    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
     parser.add_argument("--crash-debug", action="store_true")
+    parser.add_argument("--real-admission", action="store_true")
     a = parser.parse_args()
     if a.detailed and a.crash_debug:
         parser.error("Choose either detailed stall diagnostics or quiet crash capture.")
@@ -433,7 +436,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
