@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import time
+import threading
 from collections import Counter
 from pathlib import Path
 from validate_build import completed_run, write_report
@@ -101,10 +102,15 @@ MILESTONES = [
     ("Vulkan backend init OK", "Vulkan initialized"),
     ("[cellSpurs] Initialize", "SPURS initialized"),
     ("[cellPad] Init", "Controller initialized"),
+    ("window: SDL video driver", "SDL window initialized"),
+    ("window swapchain", "Window swapchain initialized"),
+    ("[fs] read ", "First asset read"),
+    ("[RSX] DRAW_ARRAYS", "First RSX draw command"),
+    ("RUNNING lifted image entry", "Lifted SPU started"),
 ]
 
 
-def boot(run, elf, mode):
+def boot(run, elf, mode, seconds=30, driver='auto'):
     elf, _ = verified_elf(elf)
     report = json.loads((run / "runtime_build_status.json").read_text())
     if not report.get("linked"):
@@ -130,10 +136,13 @@ def boot(run, elf, mode):
     env.update(PS3_VFS_ROOT=str(workspace / "disc"), PS3_HDD0_ROOT=str(workspace / "hdd0"),
                PS3_HDD1_ROOT=str(workspace / "cache"), PS3_DEV_FLASH=str(workspace / "flash"),
                PS3_STDIO_UNBUFFERED="1",
-               PS3_TITLE="Skyforged — Heavenly Sword")
+               PS3_TITLE="Skyforged — Heavenly Sword", PS3RECOMP_VK_WINDOW="1",
+               PS3RECOMP_FULLSCREEN="0", PS3RECOMP_VK_FULLSCREEN="0")
+    if driver == "auto":
+        env.pop("SDL_VIDEODRIVER", None)
+    else:
+        env["SDL_VIDEODRIVER"] = driver
     args = [str(binary), str(elf)]
-    if mode != "launch-game":
-        args = ["timeout", "--foreground", "-k", "5s", "30s", *args]
     seen = set()
     counts = Counter()
     rsx = Counter()
@@ -142,12 +151,43 @@ def boot(run, elf, mode):
     started = time.monotonic()
     size = 0
     truncated = False
+    timed = threading.Event()
+    forced = threading.Event()
+    window_driver = None
+    swapchain = None
+    headless = False
     progress(0, len(MILESTONES), "Starting native process (boot milestones, not game completion)")
     print("Boot log: " + str(out / "boot.log"), flush=True)
     with (out / "boot.log").open("w", encoding="utf-8") as log:
         proc = subprocess.Popen(args, cwd=out, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
+        def expire():
+            if proc.poll() is not None:
+                return
+            timed.set()
+            print("Boot test time limit reached; requesting shutdown.", flush=True)
+            try:
+                proc.terminate()
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                forced.set()
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        timer = None
+        if mode != "launch-game":
+            timer = threading.Timer(seconds, expire)
+            timer.daemon = True
+            timer.start()
         for line in proc.stdout:
+            m = re.search(r"window: SDL video driver '([^']+)'", line)
+            if m:
+                window_driver = m.group(1)
+            m = re.search(r"window swapchain (\d+x\d+, \d+ images, format \d+)", line)
+            if m:
+                swapchain = m.group(1)
+            if "window disabled, continuing headless" in line:
+                headless = True
             if size < 16 * 1024 * 1024:
                 log.write(line)
                 log.flush()
@@ -159,7 +199,7 @@ def boot(run, elf, mode):
                 if token in line and label not in seen:
                     seen.add(label)
                     progress(len(seen), len(MILESTONES), label)
-            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method"):
+            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed"):
                 if tag in line:
                     counts[tag] += 1
             m = re.search(r"\[RSX\] unknown method (0x[0-9A-Fa-f]+)", line)
@@ -175,13 +215,20 @@ def boot(run, elf, mode):
             if "[HOTREAD8]" not in line or counts["[HOTREAD8]"] <= 10 or counts["[HOTREAD8]"] % 500 == 0:
                 print(line, end="", flush=True)
         code = proc.wait()
+        if timer:
+            timer.cancel()
+            timer.join()
     summary = dict(mode=mode, return_code=code, elapsed_seconds=round(time.monotonic()-started),
-                   timed_out=(mode != "launch-game" and code == 124), milestones=sorted(seen),
+                   timed_out=timed.is_set(), forced_kill=forced.is_set(),
+                   duration_limit=seconds if mode != "launch-game" else None,
+                   requested_driver=driver, actual_window_driver=window_driver,
+                   window_requested=True, swapchain=swapchain, headless_fallback=headless,
+                   visible_window_verified=False, milestones=sorted(seen),
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
     write_report(out, "boot_status.json", summary)
     write_report(run, "boot_status.json", summary)
-    if code not in (0, 124) or "Guest PPU entry running" not in seen:
+    if (code != 0 and not timed.is_set()) or "Guest PPU entry running" not in seen:
         raise RuntimeError("Boot stopped before completion; inspect boot.log.")
 
 
@@ -192,6 +239,8 @@ def main():
     parser.add_argument("--elf", default="")
     parser.add_argument("--disc", default="")
     parser.add_argument("--update", default="")
+    parser.add_argument("--seconds", type=int, choices=[30,60,120,180,300], default=30)
+    parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     a = parser.parse_args()
     try:
         run = completed_run(a.run)
@@ -200,7 +249,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action)
+            boot(run, a.elf, a.action, a.seconds, a.driver)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
