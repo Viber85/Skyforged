@@ -10,7 +10,7 @@ from boot_probe import shader_build_status
 from recompile import ROOT
 
 
-def runtime_probe(run, upstream, build):
+def runtime_probe(run, upstream, build, policy=False):
     check_upstream(upstream)
     status = json.loads((run / "status.json").read_text())
     if status.get("lift_profile") != "bounded-timebase-v1":
@@ -18,19 +18,25 @@ def runtime_probe(run, upstream, build):
     validation = json.loads((run / "ppu_validation.json").read_text())
     if validation.get("schema") != 2 or validation.get("marker_counts", {}).get("unsupported_spr") != 0:
         raise ValueError("Validate this lift and review remaining SPR markers first.")
-    spu = run / "spu_lifted"
-    if not (spu / "spu_workloads.c").is_file() or len(list(spu.glob("*/spu_recomp.c"))) != 3:
+    spu = run / ("spu_policy_candidate" if policy else "spu_lifted")
+    if policy:
+        candidate = json.loads((run / "policy_status.json").read_text())
+        if candidate.get("result") != "completed" or not candidate.get("registered_source"):
+            raise ValueError("Generate the experimental policy candidate first.")
+        if not (spu / "jobmods_register.c").is_file():
+            raise ValueError("Experimental policy registry missing.")
+    if not (spu / "spu_workloads.c").is_file() or len(list(spu.glob("*/spu_recomp.c"))) != (4 if policy else 3):
         raise ValueError("Generate the three embedded SPU programs for this lift first.")
     report = dict(configured=False, linked=False, execution_verified=False,
-                  profile="bounded-timebase-v1", backend="Vulkan", result="started")
+                  profile="bounded-timebase-v1", backend="Vulkan", variant="policy" if policy else "baseline", result="started")
     try:
         cmake, cc, cxx = (shutil.which(x) for x in ("cmake", "clang", "clang++"))
         if not (cmake and cc and cxx):
             raise RuntimeError("Requires cmake, clang and clang++ on PATH. SPU musttail requires Clang. No host packages changed.")
-        port = run / "runtime_port"
+        port = run / ("runtime_port_policy" if policy else "runtime_port")
         if not port.exists():
             shutil.copytree(upstream / "templates/project", port)
-        build_dir = run / "runtime_build"
+        build_dir = run / ("runtime_build_policy" if policy else "runtime_build")
         total = 2 if build else 1
         progress(0, total, "Configure native runtime (Vulkan)")
         cmd = [cmake, "-S", str(port), "-B", str(build_dir),
@@ -58,7 +64,7 @@ def runtime_probe(run, upstream, build):
         report["error"] = str(error)
         raise
     finally:
-        write_report(run, "runtime_build_status.json", report)
+        write_report(run, "policy_runtime_status.json" if policy else "runtime_build_status.json", report)
 
 
 def main():
@@ -66,9 +72,10 @@ def main():
     parser.add_argument("run", type=Path)
     parser.add_argument("--upstream", type=Path, default=ROOT / "local/ps3recomp")
     parser.add_argument("--build", action="store_true")
+    parser.add_argument("--policy", action="store_true")
     args = parser.parse_args()
     try:
-        runtime_probe(completed_run(args.run), args.upstream.resolve(), args.build)
+        runtime_probe(completed_run(args.run), args.upstream.resolve(), args.build, args.policy)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Skyforged: {error}\n")
 
