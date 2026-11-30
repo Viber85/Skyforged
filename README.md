@@ -57,3 +57,7 @@ See [graphics tests](docs/graphics-tests.md). Enable the pinned runtime's Linux 
 ## 0.0.9 — Launcher updates and framebuffer diagnostics
 
 See [launcher updates](docs/updater.md). Authenticate once with the GitHub CLI, then check for updates automatically on startup and install with explicit confirmation. Boot tests can select the RSX engine and capture the latest sampled framebuffer. Existing local builds and assets are preserved.
+
+## 0.0.10 — Guest PS3 shader activation
+
+See [guest shader diagnostics](docs/guest-shaders.md). Existing builds are reused first; incremental rebuild only if glslang translation support is missing.
