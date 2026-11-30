@@ -183,11 +183,11 @@ def frame_summary(path):
 
 def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False):
     elf, _ = verified_elf(elf)
-    report = json.loads((run / ("optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
+    report = json.loads((run / ("optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    build_dir = run / ("runtime_build_optimized" if variant == "optimized" else "runtime_build_policy" if variant == "policy" else "runtime_build")
-    binary = build_dir / "MyGameRecomp"
+    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous") else "runtime_build_policy" if variant == "policy" else "runtime_build")
+    binary = build_dir / ("MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
@@ -204,6 +204,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         raise ValueError("Unexpected symlink in workspace.")
     out = run / ("boot-" + time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(3).hex())
     out.mkdir()
+    write_report(out,"session_status.json",{"boot_id":out.name,"state":"starting","runtime_variant":variant,"runtime_patch":report.get("runtime_patch")})
     env = os.environ.copy()
     # Explicitly disable the upstream redirected-stderr verbose default in quiet mode.
     env["PS3_VERBOSE"] = "1" if detailed and mode != "launch-game" else "0"
@@ -253,6 +254,9 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     headless = False
     last_fps = None
     fps_samples = []
+    from collections import deque
+    tail = deque(maxlen=150)
+    last_live = started
     suppressed = 0
     shaders = dict(requested=True, initialized=False, setup_failed=False,
                    translation_errors=0, vulkan_creation_errors=0,
@@ -297,7 +301,15 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             timer = threading.Timer(seconds, expire)
             timer.daemon = True
             timer.start()
+        write_report(out,"session_status.json",{"boot_id":out.name,"state":"running","pid":proc.pid,"runtime_variant":variant})
         for line in proc.stdout:
+            tail.append(line.rstrip()[:500])
+            now = time.monotonic()
+            if now-last_live >= 5:
+                log.flush()
+                write_report(out,"fps_samples.json",{"boot_id":out.name,"samples":fps_samples,"partial":True,"note":"Host presentation samples, not verified gameplay FPS."})
+                write_report(out,"session_status.json",{"boot_id":out.name,"state":"running","elapsed":round(now-started,2),"last_rsx_fps":last_fps,"counts":dict(counts)})
+                last_live=now
             if observer:
                 observer.observe(line)
             m = re.search(r"window: SDL video driver '([^']+)'", line)
@@ -332,7 +344,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 if token in line and label not in seen:
                     seen.add(label)
                     progress(len(seen), len(milestones), label)
-            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed", "[sky-spu] bind", "[sky-spu] receive wait", "[sky-spu] receive reply", "[dma-repeat]", "identical transfers"):
+            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed", "[sky-spu] bind", "[sky-spu] receive wait", "[sky-spu] receive reply", "[sky-spu-life] stop requested", "[sky-spu-life] reaped", "[sky-spu-life] terminated", "[sky-spu-life] stop timeout", "[dma-repeat]", "identical transfers"):
                 if tag in line:
                     counts[tag] += 1
             m = re.search(r"\[RSX\] unknown method (0x[0-9A-Fa-f]+)", line)
@@ -352,6 +364,13 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             if "[HOTREAD8]" not in line or counts["[HOTREAD8]"] <= 10 or counts["[HOTREAD8]"] % 500 == 0:
                 print(line, end="", flush=True)
         code = proc.wait()
+        import signal
+        sig = None
+        if code < 0:
+            try: sig = signal.Signals(-code).name
+            except ValueError: sig = str(-code)
+        write_report(out,"session_status.json",{"boot_id":out.name,"state":"exited","return_code":code,"signal":sig,"timed_out":timed.is_set(),"forced_kill":forced.is_set(),"elapsed":round(time.monotonic()-started,2)})
+        (out/"boot_tail.txt").write_text("\n".join(tail)+"\n",encoding="utf-8")
         if timer:
             timer.cancel()
             timer.join()
@@ -366,7 +385,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="detailed" if detailed and mode != "launch-game" else "quiet", fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="detailed" if detailed and mode != "launch-game" else "quiet", fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -392,7 +411,7 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
-    parser.add_argument("--variant", choices=["baseline","policy","optimized"], default="baseline")
+    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
     a = parser.parse_args()
     try:
