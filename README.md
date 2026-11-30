@@ -49,3 +49,7 @@ See [experimental instructions](docs/fixed-lift.md). Adds a separate corrected l
 ## 0.0.7 — Native boot diagnostics
 
 See [native boot tests](docs/native-boot.md). Reuse the linked runtime, prepare a local copy of disc/update resources, run bounded boot tests, extract the observed raw SPU workload and export categorized runtime diagnostics.
+
+## 0.0.8 — Graphics output diagnostics
+
+See [graphics tests](docs/graphics-tests.md). Enable the pinned runtime's Linux window explicitly, test SDL and Vulkan presentation independently, and select bounded boot duration. No recompilation of the game is required.
