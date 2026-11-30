@@ -9,6 +9,8 @@ import sys
 import time
 from pathlib import Path
 from recompile import PIN, ROOT
+from progress import progress
+from collections import Counter
 
 MARKERS = {
     "todo_instruction": re.compile(r"/\*\s*TODO:"),
@@ -42,7 +44,17 @@ def validate(run):
     counts = dict.fromkeys(MARKERS, 0)
     lines = size = 0
     details = []
-    for path in sources(run):
+    chunks = sources(run)
+    mnemonics = Counter()
+    spr = Counter()
+    functions = Counter()
+    examples = {}
+    func_re = re.compile(r"^\s*(?:extern\s+\"C\"\s+)?(?:static\s+)?(?:inline\s+)?void\s+(func_[0-9A-Fa-f]{8})\s*\([^;]*\)")
+    todo_re = re.compile(r"/\*\s*TODO:\s*([A-Za-z0-9_.+-]+)")
+    spr_re = re.compile(r"/\*\s*(mf|mt)spr\s+([^*]*?):\s*unsupported SPR")
+    progress(0, len(chunks), "Scanning PPU chunks")
+    for idx, path in enumerate(chunks, 1):
+        function = "unknown"
         local = dict.fromkeys(MARKERS, 0)
         n = 0
         with path.open(encoding="utf-8", errors="replace") as stream:
@@ -50,16 +62,40 @@ def validate(run):
                 for key, pattern in MARKERS.items():
                     if pattern.search(line):
                         local[key] += 1
+                found = func_re.search(line)
+                if found:
+                    function = found.group(1).upper()
+                m = todo_re.search(line)
+                if m:
+                    mnemonic = m.group(1).lower()
+                    mnemonics[mnemonic] += 1
+                    functions[function] += 1
+                    bucket = examples.setdefault(mnemonic, [])
+                    if len(bucket) < 8:
+                        bucket.append(dict(chunk=path.name, line=n, function=function))
+                m = spr_re.search(line)
+                if m:
+                    # Only register token, not full disassembly or source text.
+                    operands = m.group(2).split(",")
+                    reg = (operands[-1] if m.group(1) == "mf" else operands[0]).strip()
+                    if re.fullmatch(r"[A-Za-z0-9_+-]{1,24}", reg):
+                        spr[m.group(1) + "spr:" + reg] += 1
+                    else:
+                        spr["unparsed"] += 1
         lines += n
         size += path.stat().st_size
         for key in counts:
             counts[key] += local[key]
         details.append(dict(file=path.name, lines=n, markers=local))
+        progress(idx, len(chunks), 'Scanned ' + path.name)
     log = (run / "ppu_lift.log").read_text(encoding="utf-8", errors="replace")
     warnings = [line.strip() for line in log.splitlines() if "WARNING:" in line]
-    return dict(schema=1, revision=PIN, game="BCES00078 01.10", chunks=len(details),
+    return dict(schema=2, revision=PIN, game="BCES00078 01.10", chunks=len(details),
                 source_lines=lines, source_bytes=size, marker_counts=counts,
                 warnings=warnings, files=details, native_execution_verified=False,
+                todo_mnemonics=dict(mnemonics.most_common()), spr_registers=dict(spr.most_common()),
+                todo_functions_top=dict(functions.most_common(100)), examples=examples,
+                todo_unclassified=counts["todo_instruction"] - sum(mnemonics.values()),
                 note="Marker scan only; no proof of instruction or control-flow correctness.")
 
 
@@ -88,10 +124,12 @@ def build_spu(run, upstream):
     cmd = [sys.executable, str(upstream / "tools/build_spu_workloads.py"),
            "--images", str(run / "spu"), "--lifted", str(out),
            "--out", str(out / "spu_workloads.c"), "--constructor", "--relift"]
+    progress(0, 1, "Generating embedded SPU sources and registry")
     subprocess.run(cmd, cwd=upstream, check=True)
     missing = [p.stem for p in images if not (out / p.stem / "spu_recomp.c").is_file()]
     if missing or not (out / "spu_workloads.c").is_file():
         raise RuntimeError("Missing SPU source or registry: " + ", ".join(missing))
+    progress(1, 1, "SPU source and registry generated")
     write_report(run, "spu_validation.json", dict(images=len(images), registry_generated=True,
                  roaming_spu_supported=False, execution_verified=False))
 
@@ -130,6 +168,7 @@ def compile_ppu(run, upstream, first_only):
                   total_chunks=len(all_sources), requested_chunks=len(selected), completed=[],
                   native_execution_verified=False, linked=False)
     try:
+        progress(0, len(selected), 'Preparing object compilation')
         for i, source in enumerate(selected, 1):
             digest = base.copy()
             hash_file(source, digest)
@@ -150,6 +189,7 @@ def compile_ppu(run, upstream, first_only):
                 finally:
                     tmp.unlink(missing_ok=True)
             report["completed"].append(source.name)
+            progress(i, len(selected), "Completed " + source.name)
         report["result"] = "object_compile_completed"
     except Exception as error:
         report["result"] = "failed"

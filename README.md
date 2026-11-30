@@ -37,3 +37,7 @@ Run `bash start-launcher.sh` in a writable checkout (Python 3.10+). See [launche
 ## 0.0.4 — Code Validation & Native Compilation probe
 
 Reuse completed local lifts. See [upgrade and test instructions](docs/validation.md). Object-only diagnostic compilation, no native executable yet.
+
+## 0.0.5 — Instruction diagnostics & progress
+
+See [upgrade and test instructions](docs/diagnostics.md). Reuse previous results; scan TODO markers by mnemonic and export a single metadata report.

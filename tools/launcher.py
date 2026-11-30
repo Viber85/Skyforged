@@ -14,6 +14,8 @@ import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from progress import parse_progress, progress
+from export_diagnostics import export
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / 'local'
@@ -22,14 +24,21 @@ PYTHON = LOCAL / 'venv/bin/python'
 PIN = 'e85647a33ce5f9391788f0e3f52ab395a7fe6a89'
 TOKEN = secrets.token_urlsafe(32)
 LOCK = threading.Lock()
-STATE = dict(busy=False, action='', result='Idle', log='', run='')
+STATE = dict(busy=False, action='', result='Idle', log='', run='', progress=None, started=0, elapsed=0)
+HISTORY = {}
+ACTIONS = ('analyze','setup','probe','lift','build','validate','spu','compile-first','compile-all','export')
+RUN_ACTIONS = ('validate','spu','compile-first','compile-all','export')
 PROC = None
 CANCEL = threading.Event()
 
 
 def append(line):
     with LOCK:
-        STATE['log'] = (STATE['log'] + line)[-32000:]
+        p = parse_progress(line)
+        if p:
+            STATE['progress'] = p
+        else:
+            STATE['log'] = (STATE['log'] + line)[-32000:]
 
 
 def command(args):
@@ -86,16 +95,20 @@ def worker(action, path, jobs, selected_run=''):
         LOCAL.mkdir(exist_ok=True)
         if action == 'setup':
             setup()
-        elif action in ('validate', 'spu', 'compile-first', 'compile-all'):
+        elif action in RUN_ACTIONS:
             run = Path(selected_run).resolve(strict=True)
             if not run.is_relative_to(LOCAL.resolve()):
                 raise ValueError('Select a local lift result.')
             with LOCK:
                 STATE['run'] = str(run)
-            py = PYTHON if action == 'spu' else sys.executable
-            if action == 'spu' and not ready():
-                raise RuntimeError('Run Setup tools first.')
-            command([py, ROOT / 'tools/validate_build.py', action, run, '--upstream', UPSTREAM])
+            if action == 'export':
+                export(run)
+                append('Exported skyforged_diagnostics.json\n')
+            else:
+                py = PYTHON if action == 'spu' else sys.executable
+                if action == 'spu' and not ready():
+                    raise RuntimeError('Run Setup tools first.')
+                command([py, ROOT / 'tools/validate_build.py', action, run, '--upstream', UPSTREAM])
         elif action == 'build':
             if not shutil.which('cmake'):
                 raise RuntimeError('CMake is missing. This optional scaffold build requires CMake and a C++ compiler.')
@@ -132,19 +145,52 @@ def worker(action, path, jobs, selected_run=''):
             STATE['result'] = 'Cancelled' if CANCEL.is_set() else 'Failed'
     finally:
         with LOCK:
+            STATE['elapsed'] = round(time.monotonic() - STATE['started'])
+            key = selected_run if action in RUN_ACTIONS else ''
+            HISTORY.setdefault(key, {})[action] = dict(result=STATE['result'], progress=STATE['progress'], elapsed=STATE['elapsed'])
+            try:
+                target = LOCAL / 'launcher-history.json'
+                tmp = target.with_suffix('.tmp')
+                tmp.write_text(json.dumps(HISTORY), encoding='utf-8')
+                tmp.replace(target)
+            except OSError:
+                pass
             STATE['busy'] = False
 
 
 def snapshot():
     with LOCK:
         data = dict(STATE)
+        data['history'] = json.loads(json.dumps(HISTORY))
+        if data['busy']:
+            data['elapsed'] = round(time.monotonic() - data['started'])
     data['ready'] = ready()
     data['runs'] = []
+    data['prior'] = {}
     for status_file in sorted(LOCAL.glob('lift-*/status.json'), reverse=True):
         try:
             s = json.loads(status_file.read_text())
             if s.get('result') == 'completed_requested_stages' and s.get('ppu_lift_completed') and s.get('stage') == 'hle_table':
-                data['runs'].append(str(status_file.parent))
+                folder = status_file.parent
+                data['runs'].append(str(folder))
+                previous = {'lift': 'Completed'}
+                for name, action, field, expected in (
+                    ('ppu_validation.json','validate','schema',2),
+                    ('spu_validation.json','spu','registry_generated',True),
+                    ('compile_status.json','compile-all','result','object_compile_completed')):
+                    try:
+                        report = json.loads((folder / name).read_text())
+                        if report.get(field) == expected:
+                            if action == 'compile-all':
+                                if report.get('completed'):
+                                    previous['compile-first'] = 'Completed'
+                                if len(report.get('completed', [])) == report.get('total_chunks') and report.get('total_chunks', 0) > 0:
+                                    previous[action] = 'Completed'
+                            else:
+                                previous[action] = 'Completed'
+                    except (OSError, ValueError):
+                        pass
+                data['prior'][str(folder)] = previous
         except (OSError, ValueError):
             pass
     try:
@@ -173,8 +219,38 @@ def snapshot():
 
 PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Skyforged</title><style>
 *{box-sizing:border-box}body{margin:0;background:#111419;color:#e5e8ed;font:15px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:28px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #343943;padding-bottom:18px}h1{font-size:24px;letter-spacing:3px;color:#ddc39e;margin:0}small,.muted{color:#a7aebc}h2{font-size:18px;margin:0 0 12px}.panel{background:#1b2028;border:1px solid #343943;border-radius:12px;padding:20px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}input,select,button{font:inherit;border:1px solid #49515e;border-radius:7px;background:#262d37;color:#eef0f4;padding:12px}input{flex:1;min-width:200px}button{cursor:pointer}button.primary{background:#ddc39e;color:#17191e;font-weight:650}button:disabled{opacity:.42;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ddc39e;outline-offset:3px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#111419;padding:14px;border-radius:8px;font-size:12px}label{color:#bfc6d1}p{line-height:1.55}.status{color:#ddc39e;font-weight:650}a{color:#ddc39e}@media(max-width:700px){main{padding:14px}.panel{padding:14px}}
-</style><main><header><div><h1>SKYFORGED</h1><small>HEAVENLY SWORD / DEVELOPMENT LAUNCHER</small></div><small>0.0.4 · LINUX</small></header><section class="panel"><h2>01 / Game files</h2><p class="muted">Select your decrypted BCES00078 1.10 EBOOT.elf. Original files stay local.</p><div class="row"><input id="elf" placeholder="/home/claw/.../EBOOT.elf" aria-label="ELF path"><button id="browse" onclick="browse()">Browse</button><button data-action="analyze" onclick="start('analyze')">Verify & analyze</button></div></section><section class="panel"><h2>02 / Toolchain</h2><p id="tools" class="muted">Checking tools...</p><div class="row"><button data-action="setup" onclick="start('setup')">Setup / repair tools</button><label for="jobs">Compiler jobs</label><select id="jobs"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></div></section><section class="panel"><h2>03 / Recompile</h2><div class="row"><button data-action="probe" onclick="start('probe')">Run PPU & SPU analysis</button><button data-action="lift" class="primary" onclick="start('lift')">Generate PPU code</button><button data-action="build" onclick="start('build')">Build & test scaffold</button></div><p class="muted">Experimental: generates local code and reports only. SPU lifting and playable runtime are not implemented.</p></section><section class="panel"><h2>04 / Validate & compile</h2><p class="muted">Reuse a completed lift. Compile one chunk first; no executable or runtime link is produced.</p><div class="row"><label for="liftRun">Previous lift</label><select id="liftRun" style="max-width:100%"></select></div><div class="row" style="margin-top:12px"><button data-action="validate" onclick="start('validate')">Validate PPU</button><button data-action="spu" onclick="start('spu')">Recompile embedded SPU</button><button data-action="compile-first" onclick="start('compile-first')">Compile first PPU chunk</button><button data-action="compile-all" onclick="start('compile-all')">Compile all PPU chunks</button></div><p id="memory" class="muted"></p><p class="muted">Sequential object compilation, O0, incremental cache. SPU roaming regions and native runtime not yet supported.</p></section><section class="panel"><div class="row"><h2>05 / Diagnostics</h2><span id="status" class="status" role="status">Idle</span><button id="cancel" onclick="post('cancel')">Cancel</button><button id="open" onclick="post('open')">Open results</button><button id="exit" onclick="post('exit').then(()=>document.getElementById('status').textContent='Launcher stopped')">Exit launcher</button></div><small id="run"></small><pre id="log" aria-label="Process log">Ready.</pre><pre id="stage" hidden></pre><pre id="report" hidden></pre></section></main><script>
-const token='__TOKEN__', $=id=>document.getElementById(id);let busy=false;async function post(action,extra={}){try{let r=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json','X-Skyforged-Token':token},body:JSON.stringify({action,...extra})});let d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}catch(e){alert(e.message);throw e}}async function browse(){let d=await post('browse');if(d.path)$('elf').value=d.path}function start(action){if(busy)return; if(['analyze','probe','lift'].includes(action)&&!$('elf').value.trim()){alert('Select EBOOT.elf first.');return}if(action==='setup'&&!confirm('Download pinned ps3recomp and Python dependencies into local/?'))return;post(action,{elf:$('elf').value,jobs:Number($('jobs').value),run:$('liftRun').value}).then(refresh)}async function refresh(){try{let r=await fetch('/state',{headers:{'X-Skyforged-Token':token},cache:'no-store'});if(!r.ok)return;let d=await r.json();busy=d.busy;let sel=$('liftRun'),previous=sel.value,rs=d.runs||[];if(JSON.stringify(Array.from(sel.options).map(o=>o.value))!==JSON.stringify(rs)){sel.replaceChildren(...rs.map(p=>new Option(p.split('/').pop(),p)));if(rs.includes(previous))sel.value=previous}if(d.memory)$('memory').textContent='System RAM available: '+d.memory.available_mib+' / '+d.memory.total_mib+' MiB';$('status').textContent=d.busy?'Running: '+d.action:d.result;$('tools').textContent=d.ready?'Toolchain prepared':'Toolchain not prepared';$('run').textContent=d.run;$('log').textContent=d.log||'Ready.';$('log').scrollTop=$('log').scrollHeight;$('stage').hidden=!d.stage_log;$('stage').textContent=d.stage_log||'';$('report').hidden=!d.status;$('report').textContent=d.status?JSON.stringify(d.status,null,2):'';document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy||(['probe','lift','spu'].includes(b.dataset.action)&&!d.ready)||(['validate','spu','compile-first','compile-all'].includes(b.dataset.action)&&!$('liftRun').value));$('cancel').disabled=!busy;$('exit').disabled=busy;$('browse').disabled=busy;$('open').disabled=!d.run}catch(e){$('status').textContent='Launcher disconnected'}}refresh();setInterval(refresh,1000);
+progress{width:100%;height:9px;accent-color:#ddc39e} .taskrow{margin:12px 0}.taskhead{display:flex;justify-content:space-between;gap:12px;font-size:13px}.taskmeta{color:#a7aebc;font-size:12px} .taskrow[data-state=Completed] progress{accent-color:#78bb98}.taskrow[data-state=Failed] progress{accent-color:#e48a80}</style><main><header><div><h1>SKYFORGED</h1><small>HEAVENLY SWORD / DEVELOPMENT LAUNCHER</small></div><small>0.0.5 · LINUX</small></header><section class="panel"><h2>01 / Game files</h2><p class="muted">Select your decrypted BCES00078 1.10 EBOOT.elf. Original files stay local.</p><div class="row"><input id="elf" placeholder="/home/claw/.../EBOOT.elf" aria-label="ELF path"><button id="browse" onclick="browse()">Browse</button><button data-action="analyze" onclick="start('analyze')">Verify & analyze</button></div></section><section class="panel"><h2>02 / Toolchain</h2><p id="tools" class="muted">Checking tools...</p><div class="row"><button data-action="setup" onclick="start('setup')">Setup / repair tools</button><label for="jobs">Compiler jobs</label><select id="jobs"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></div></section><section class="panel"><h2>03 / Recompile</h2><div class="row"><button data-action="probe" onclick="start('probe')">Run PPU & SPU analysis</button><button data-action="lift" class="primary" onclick="start('lift')">Generate PPU code</button><button data-action="build" onclick="start('build')">Build & test scaffold</button></div><p class="muted">Experimental: generates local code and reports only. SPU lifting and playable runtime are not implemented.</p></section><section class="panel"><h2>04 / Validate & compile</h2><p class="muted">Reuse a completed lift. Compile one chunk first; no executable or runtime link is produced.</p><div class="row"><label for="liftRun">Previous lift</label><select id="liftRun" style="max-width:100%"></select></div><div class="row" style="margin-top:12px"><button data-action="validate" onclick="start('validate')">Validate PPU</button><button data-action="spu" onclick="start('spu')">Recompile embedded SPU</button><button data-action="compile-first" onclick="start('compile-first')">Compile first PPU chunk</button><button data-action="compile-all" onclick="start('compile-all')">Compile all PPU chunks</button></div><div class="row"><button data-action="export" onclick="start('export')">Export diagnostics</button></div><p id="memory" class="muted"></p><p class="muted">Sequential object compilation, O0, incremental cache. SPU roaming regions and native runtime not yet supported.</p></section><section class="panel"><h2>05 / Test progress</h2><div id="progressRows"></div></section><section class="panel"><div class="row"><h2>06 / Diagnostics</h2><span id="status" class="status" role="status">Idle</span><button id="cancel" onclick="post('cancel')">Cancel</button><button id="open" onclick="post('open')">Open results</button><button id="exit" onclick="post('exit').then(()=>document.getElementById('status').textContent='Launcher stopped')">Exit launcher</button></div><small id="run"></small><pre id="log" aria-label="Process log">Ready.</pre><pre id="stage" hidden></pre><pre id="report" hidden></pre></section></main><script>
+const token='__TOKEN__', $=id=>document.getElementById(id);let busy=false;
+const tasks={analyze:'Verify game',setup:'Toolchain setup',probe:'PPU & SPU analysis',lift:'Generate PPU code',build:'Scaffold build & tests',validate:'Validate PPU instructions',spu:'Embedded SPU generation','compile-first':'Compile first PPU chunk','compile-all':'Compile all PPU chunks',export:'Export diagnostics'};
+const runActions=['validate','spu','compile-first','compile-all','export'];
+const taskRows={};
+for(const [key,name] of Object.entries(tasks)){
+ const row=document.createElement('div');row.className='taskrow';
+ const head=document.createElement('div');head.className='taskhead';
+ const title=document.createElement('span');title.textContent=name;
+ const status=document.createElement('span');head.append(title,status);
+ const bar=document.createElement('progress');bar.max=100;bar.value=0;bar.setAttribute('aria-label',name);
+ const meta=document.createElement('div');meta.className='taskmeta';
+ row.append(head,bar,meta);$('progressRows').append(row);taskRows[key]={row,status,bar,meta};
+}
+function elapsed(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function renderProgress(d){
+ const run=$('liftRun').value, hist=d.history||{}, prior=(d.prior||{})[run]||{};
+ for(const [key,ui] of Object.entries(taskRows)){
+  let h=(hist[runActions.includes(key)?run:'']||{})[key];
+  let active=d.busy&&d.action===key;
+  let state=active?'Running':h?h.result:prior[key]||(key==='setup'&&d.ready?'Completed':'Pending');
+  let p=active?d.progress:h?.progress;
+  let t=active?d.elapsed:h?.elapsed;
+  ui.row.dataset.state=state;
+  if(state==='Completed'){ui.bar.value=100;ui.status.textContent='Completed · 100%'}
+  else if(active&&p){ui.bar.value=100*p.done/p.total;ui.status.textContent=Math.floor(ui.bar.value)+'% · '+p.done+'/'+p.total}
+  else if(active){ui.bar.removeAttribute('value');ui.status.textContent='Running'}
+  else {ui.bar.value=p?100*p.done/p.total:0;ui.status.textContent=state}
+  ui.meta.textContent=(p?p.label:'')+(Number.isInteger(t)?' · '+elapsed(t):'');
+ }
+}
+async function post(action,extra={}){try{let r=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json','X-Skyforged-Token':token},body:JSON.stringify({action,...extra})});let d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}catch(e){alert(e.message);throw e}}async function browse(){let d=await post('browse');if(d.path)$('elf').value=d.path}function start(action){if(busy)return; if(['analyze','probe','lift'].includes(action)&&!$('elf').value.trim()){alert('Select EBOOT.elf first.');return}if(action==='setup'&&!confirm('Download pinned ps3recomp and Python dependencies into local/?'))return;post(action,{elf:$('elf').value,jobs:Number($('jobs').value),run:$('liftRun').value}).then(refresh)}async function refresh(){try{let r=await fetch('/state',{headers:{'X-Skyforged-Token':token},cache:'no-store'});if(!r.ok)return;let d=await r.json();busy=d.busy;let sel=$('liftRun'),previous=sel.value,rs=d.runs||[];if(JSON.stringify(Array.from(sel.options).map(o=>o.value))!==JSON.stringify(rs)){sel.replaceChildren(...rs.map(p=>new Option(p.split('/').pop(),p)));if(rs.includes(previous))sel.value=previous}if(d.memory)$('memory').textContent='System RAM available: '+d.memory.available_mib+' / '+d.memory.total_mib+' MiB';renderProgress(d);$('status').textContent=d.busy?'Running: '+d.action:d.result;$('tools').textContent=d.ready?'Toolchain prepared':'Toolchain not prepared';$('run').textContent=d.run;$('log').textContent=d.log||'Ready.';$('log').scrollTop=$('log').scrollHeight;$('stage').hidden=!d.stage_log;$('stage').textContent=d.stage_log||'';$('report').hidden=!d.status;$('report').textContent=d.status?JSON.stringify(d.status,null,2):'';document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy||(['probe','lift','spu'].includes(b.dataset.action)&&!d.ready)||(runActions.includes(b.dataset.action)&&!$('liftRun').value));$('cancel').disabled=!busy;$('exit').disabled=busy;$('browse').disabled=busy;$('open').disabled=!d.run}catch(e){$('status').textContent='Launcher disconnected'}}refresh();setInterval(refresh,1000);
 </script></html>'''
 
 
@@ -247,7 +323,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError('No result directory available yet.')
                 subprocess.Popen(['xdg-open', folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self.reply(200, {})
-            if action not in ('setup', 'analyze', 'probe', 'lift', 'build', 'validate', 'spu', 'compile-first', 'compile-all'):
+            if action not in ACTIONS:
                 raise ValueError('Unknown action')
             path, jobs = data.get('elf', ''), data.get('jobs', 2)
             if not isinstance(path, str) or type(jobs) is not int or jobs not in (1, 2, 4, 8):
@@ -255,13 +331,13 @@ class Handler(BaseHTTPRequestHandler):
             if action in ('analyze', 'probe', 'lift') and not path.strip():
                 raise ValueError('Select an ELF file.')
             selected_run = data.get('run', '')
-            if action in ('validate', 'spu', 'compile-first', 'compile-all') and (not isinstance(selected_run, str) or not selected_run):
+            if action in RUN_ACTIONS and (not isinstance(selected_run, str) or not selected_run):
                 raise ValueError('Choose a completed lift result.')
             with LOCK:
                 if STATE['busy']:
                     raise ValueError('A task is already running.')
                 CANCEL.clear()
-                STATE.update(busy=True, action=action, result='Running', log='', run='')
+                STATE.update(busy=True, action=action, result='Running', log='', run='', progress=None, started=time.monotonic(), elapsed=0)
             threading.Thread(target=worker, args=(action, path, jobs, selected_run), daemon=True).start()
             self.reply(200, {})
         except (ValueError, KeyError, TypeError, OSError) as exc:
@@ -274,6 +350,12 @@ def main():
     args = parser.parse_args()
     if not sys.platform.startswith('linux'):
         parser.error('This launcher currently supports Linux only.')
+    try:
+        stored = json.loads((LOCAL / 'launcher-history.json').read_text())
+        if isinstance(stored, dict):
+            HISTORY.update(stored)
+    except (OSError, ValueError):
+        pass
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         url = f'http://127.0.0.1:{server.server_port}/'
         print('Skyforged: ' + url, flush=True)

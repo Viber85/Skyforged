@@ -1,0 +1,23 @@
+"""Export allowlisted diagnostics only, never raw logs, source or game files."""
+import json
+from validate_build import completed_run, write_report
+
+FIELDS = {
+    "ppu_validation.json": ("schema", "revision", "game", "chunks", "source_lines", "source_bytes", "marker_counts", "todo_mnemonics", "spr_registers", "todo_functions_top", "examples", "todo_unclassified", "files"),
+    "spu_validation.json": ("images", "registry_generated", "roaming_spu_supported", "execution_verified"),
+    "compile_status.json": ("compiler", "optimization", "total_chunks", "requested_chunks", "completed", "native_execution_verified", "linked", "result"),
+    "status.json": ("revision", "game", "stage", "ppu_lift_completed", "native_execution_verified", "loader", "embedded_spu_images", "result"),
+}
+
+
+def export(run):
+    run = completed_run(run)
+    reports = {}
+    for filename, keys in FIELDS.items():
+        path = run / filename
+        if path.is_file():
+            report = json.loads(path.read_text())
+            reports[filename] = {key: report[key] for key in keys if key in report}
+    result = {"schema": 1, "reports": reports,
+              "note": "Local generated metadata only. Review before sharing. Raw logs and compiler error strings excluded."}
+    write_report(run, "skyforged_diagnostics.json", result)

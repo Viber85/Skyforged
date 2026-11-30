@@ -12,7 +12,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--self-test") {
         return read_be32({0x12, 0x34, 0x56, 0x78}) == 0x12345678u ? 0 : 1;
     }
-    std::cout << "Skyforged 0.0.4 - Code Validation\n"
+    std::cout << "Skyforged 0.0.5 - Instruction Diagnostics\n"
                  "Runtime scaffold only; game execution is not implemented.\n";
     return argc == 1 ? 0 : 2;
 }

@@ -5,6 +5,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from progress import progress
 
 PIN = "e85647a33ce5f9391788f0e3f52ab395a7fe6a89"
 GAME_SHA = "77f6024f89a7de4ab8e397209309a2f5df575b9b1731dc5f610e5223a3a19f15"
@@ -22,7 +23,7 @@ def verify(elf, upstream):
 
 
 def run_stage(upstream, out, name, script, args):
-    command = [sys.executable, str(upstream / "tools" / script), *map(str, args)]
+    command = [sys.executable, "-u", str(upstream / "tools" / script), *map(str, args)]
     print(f"Running {name}...", flush=True)
     with (out / (name + ".log")).open("w", encoding="utf-8") as log:
         proc = subprocess.run(command, cwd=upstream, stdout=log, stderr=subprocess.STDOUT)
@@ -42,7 +43,9 @@ def run_pipeline(elf, upstream, out, jobs, lift=False):
         folder.mkdir()
     status = {"revision": PIN, "game": "BCES00078 01.10", "stage": "starting",
               "ppu_lift_completed": False, "native_execution_verified": False}
+    total = 4 if lift else 2
     try:
+        progress(0, total, "PPU loader")
         run_stage(upstream, out, "ppu_loader", "ppu_loader.py", [elf, "-o", loader])
         stem = elf.stem
         metadata = json.loads((loader / (stem + ".loader.json")).read_text())
@@ -54,9 +57,11 @@ def run_pipeline(elf, upstream, out, jobs, lift=False):
             raise RuntimeError("Entry descriptor resolution differs from reference.")
         status["loader"] = metadata
         status["stage"] = "ppu_analysis"
+        progress(1, total, "Extracting embedded SPU images")
         run_stage(upstream, out, "spu_extract", "extract_spu_images.py", [elf, "-o", spu])
         status["embedded_spu_images"] = len(list(spu.glob("*.elf")))
         status["stage"] = "spu_extraction"
+        progress(2, total, "SPU extraction complete")
         if lift:
             run_stage(upstream, out, "ppu_lift", "ppu_lifter.py",
                       [elf, "--functions", functions, "--hle-stubs", imports,
@@ -65,9 +70,11 @@ def run_pipeline(elf, upstream, out, jobs, lift=False):
                 raise RuntimeError("Lifter did not produce source files.")
             status["ppu_lift_completed"] = True
             status["stage"] = "ppu_lift"
+            progress(3, total, "Generating HLE table")
             run_stage(upstream, out, "hle_nids", "gen_hle_nids.py",
                       ["--all", "--out", generated / "ppu_hle_nids.cpp"])
             status["stage"] = "hle_table"
+            progress(4, total, "HLE table generated")
         status["result"] = "completed_requested_stages"
     except Exception as exc:
         status["result"] = "failed"
