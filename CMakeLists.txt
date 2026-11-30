@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Skyforged VERSION 0.0.8 LANGUAGES CXX)
+project(Skyforged VERSION 0.0.9 LANGUAGES CXX)
 include(CTest)
 add_executable(skyforged src/main.cpp)
 target_compile_features(skyforged PRIVATE cxx_std_20)
