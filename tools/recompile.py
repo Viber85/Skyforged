@@ -5,7 +5,10 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from progress import progress
+if __package__:
+    from .progress import progress
+else:
+    from progress import progress
 
 PIN = "e85647a33ce5f9391788f0e3f52ab395a7fe6a89"
 GAME_SHA = "77f6024f89a7de4ab8e397209309a2f5df575b9b1731dc5f610e5223a3a19f15"
@@ -50,7 +53,10 @@ def run_pipeline(elf, upstream, out, jobs, lift=False, fixed=False):
     status = {"revision": PIN, "game": "BCES00078 01.10", "stage": "starting",
               "ppu_lift_completed": False, "native_execution_verified": False}
     if fixed:
-        from lift_fixes import code_end
+        if __package__:
+            from .lift_fixes import code_end
+        else:
+            from lift_fixes import code_end
         status["lift_profile"] = "bounded-timebase-v1"
         status["code_end_exclusive"] = hex(code_end(elf))
     total = 4 if lift else 2
