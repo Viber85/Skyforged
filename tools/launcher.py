@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from progress import parse_progress, progress
 from export_diagnostics import export
+import updater
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / 'local'
@@ -27,6 +28,37 @@ LOCK = threading.Lock()
 STATE = dict(busy=False, action='', result='Idle', log='', run='', progress=None, started=0, elapsed=0)
 HISTORY = {}
 PREFERENCES = {}
+UPDATE = dict(status='Checking', available=False, installed=updater.installed()['version'])
+RESTART = False
+
+
+def check_update():
+    with LOCK:
+        UPDATE.update(status='Checking', available=False)
+    try:
+        info = updater.check()
+        with LOCK:
+            UPDATE.update(info, status='Update available' if info['available'] else 'Up to date')
+    except Exception as error:
+        with LOCK:
+            UPDATE.update(status=str(error), available=False)
+
+
+def install_update(commit):
+    try:
+        command([sys.executable, ROOT / 'tools/updater.py', 'install', '--commit', commit])
+        with LOCK:
+            UPDATE.update(status='Installed. Restarting launcher…', available=False, restart=True)
+            STATE['result'] = 'Completed'
+    except Exception as error:
+        append(str(error) + '\n')
+        with LOCK:
+            UPDATE.update(status='Update failed. See process log.', available=False)
+            STATE['result'] = 'Failed'
+    finally:
+        with LOCK:
+            STATE['busy'] = False
+            STATE['elapsed'] = round(time.monotonic() - STATE['started'])
 ACTIONS = ('analyze','setup','probe','lift','lift-fixed','build','validate','spu','compile-first','compile-all','runtime-configure','runtime-build','prepare-assets','boot-empty','boot-assets','launch-game','extract-workload','graphics-sdl','graphics-vulkan','export')
 RUN_ACTIONS = ('validate','spu','compile-first','compile-all','runtime-configure','runtime-build','prepare-assets','boot-empty','boot-assets','launch-game','extract-workload','graphics-sdl','graphics-vulkan','export')
 BOOT_ACTIONS = ('prepare-assets','boot-empty','boot-assets','launch-game','extract-workload')
@@ -176,6 +208,7 @@ def snapshot():
         data = dict(STATE)
         data['history'] = json.loads(json.dumps(HISTORY))
         data['preferences'] = dict(PREFERENCES)
+        data['update_info'] = dict(UPDATE)
         if data['busy']:
             data['elapsed'] = round(time.monotonic() - data['started'])
     data['ready'] = ready()
@@ -245,11 +278,12 @@ def snapshot():
 
 PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Skyforged</title><style>
 *{box-sizing:border-box}body{margin:0;background:#111419;color:#e5e8ed;font:15px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:28px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #343943;padding-bottom:18px}h1{font-size:24px;letter-spacing:3px;color:#ddc39e;margin:0}small,.muted{color:#a7aebc}h2{font-size:18px;margin:0 0 12px}.panel{background:#1b2028;border:1px solid #343943;border-radius:12px;padding:20px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}input,select,button{font:inherit;border:1px solid #49515e;border-radius:7px;background:#262d37;color:#eef0f4;padding:12px}input{flex:1;min-width:200px}button{cursor:pointer}button.primary{background:#ddc39e;color:#17191e;font-weight:650}button:disabled{opacity:.42;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ddc39e;outline-offset:3px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#111419;padding:14px;border-radius:8px;font-size:12px}label{color:#bfc6d1}p{line-height:1.55}.status{color:#ddc39e;font-weight:650}a{color:#ddc39e}@media(max-width:700px){main{padding:14px}.panel{padding:14px}}
-progress{width:100%;height:9px;accent-color:#ddc39e} .taskrow{margin:12px 0}.taskhead{display:flex;justify-content:space-between;gap:12px;font-size:13px}.taskmeta{color:#a7aebc;font-size:12px} .taskrow[data-state=Completed] progress{accent-color:#78bb98}.taskrow[data-state=Failed] progress{accent-color:#e48a80}</style><main><header><div><h1>SKYFORGED</h1><small>HEAVENLY SWORD / DEVELOPMENT LAUNCHER</small></div><small>0.0.8 · LINUX</small></header><section class="panel"><h2>01 / Game files</h2><p class="muted">Select your decrypted BCES00078 1.10 EBOOT.elf. Original files stay local.</p><div class="row"><input id="elf" placeholder="/home/claw/.../EBOOT.elf" aria-label="ELF path"><button id="browse" onclick="browse()">Browse</button><button data-action="analyze" onclick="start('analyze')">Verify & analyze</button></div></section><section class="panel"><h2>02 / Toolchain</h2><p id="tools" class="muted">Checking tools...</p><div class="row"><button data-action="setup" onclick="start('setup')">Setup / repair tools</button><label for="jobs">Compiler jobs</label><select id="jobs"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></div></section><section class="panel"><h2>03 / Recompile</h2><div class="row"><button data-action="probe" onclick="start('probe')">Run PPU & SPU analysis</button><button data-action="lift" class="primary" onclick="start('lift')">Generate PPU code</button><button data-action="lift-fixed" onclick="start('lift-fixed')">Generate fixed PPU (experimental)</button><button data-action="build" onclick="start('build')">Build & test scaffold</button></div><p class="muted">Experimental: generated PPU and embedded SPU code can be linked with the native runtime. Gameplay is not verified.</p></section><section class="panel"><h2>04 / Validate & compile</h2><p class="muted">Reuse a completed lift. Object checks are separate from the native runtime build.</p><div class="row"><label for="liftRun">Previous lift</label><select id="liftRun" style="max-width:100%"></select></div><div class="row" style="margin-top:12px"><button data-action="validate" onclick="start('validate')">Validate PPU</button><button data-action="spu" onclick="start('spu')">Recompile embedded SPU</button><button data-action="compile-first" onclick="start('compile-first')">Compile first PPU chunk</button><button data-action="compile-all" onclick="start('compile-all')">Compile all PPU chunks</button></div><div class="row"><button data-action="runtime-configure" onclick="start('runtime-configure')">Configure native runtime</button><button data-action="runtime-build" onclick="start('runtime-build')">Build &amp; link native runtime</button></div><p class="muted">Requires Clang, CMake, SDL2 and Vulkan development headers. Does not launch the game.</p><div class="row"><button data-action="export" onclick="start('export')">Export diagnostics</button></div><p id="memory" class="muted"></p><p class="muted">Sequential object compilation, O0, incremental cache. Additional SPU workloads and game compatibility remain incomplete.</p></section><section class="panel"><h2>05 / Native boot & game assets</h2><p class="muted">Choose your extracted disc root (contains PS3_GAME) and optional installed BCES00078 update. Prepare makes a separate local copy; it may need substantial disk space. Original disc and RPCS3 saves are not mapped. Boot tests stop at the chosen time limit; launch is experimental, not playable.</p><div class="row"><input id="disc" placeholder="Disc directory" aria-label="Disc directory"><button id="discBrowse" onclick="browseDir('disc')">Browse disc</button></div><div class="row" style="margin-top:8px"><input id="update" placeholder="Optional update directory: BCES00078" aria-label="Update directory"><button id="updateBrowse" onclick="browseDir('update')">Browse update</button></div><div class="row" style="margin-top:12px"><label for="seconds">Boot test duration</label><select id="seconds"><option>30</option><option>60</option><option>120</option><option>180</option><option>300</option></select><label for="driver">SDL video driver</label><select id="driver"><option value="auto">Auto</option><option value="x11">X11</option><option value="wayland">Wayland</option></select></div><div class="row" style="margin-top:12px"><button data-action="prepare-assets" onclick="start('prepare-assets')">Prepare asset test copy</button><button data-action="boot-empty" onclick="start('boot-empty')">Run empty boot test</button><button class="primary" data-action="boot-assets" onclick="start('boot-assets')">Run boot test with assets</button><button data-action="launch-game" onclick="start('launch-game')">Launch game (experimental)</button><button id="stopGame" onclick="post('cancel')">Stop game</button><button data-action="extract-workload" onclick="start('extract-workload')">Extract observed SPU workload</button></div><p class="muted">Boot progress counts observed initialization checkpoints, not gameplay completion. Use Open results for per-run boot folders; Export diagnostics includes latest completed boot summary.</p></section><section class="panel"><h2>06 / Graphics output tests</h2><p class="muted">Standalone tests, no game code. Each should open a 640 × 360 window cycling red, green and blue twice. Select Auto, X11 or Wayland above. API success is not proof of actual visibility; tell us what you see.</p><div class="row"><button data-action="graphics-sdl" onclick="start('graphics-sdl')">Test SDL window</button><button data-action="graphics-vulkan" class="primary" onclick="start('graphics-vulkan')">Test Vulkan output</button></div><p class="muted">Builds only a small test program. Requires SDL2/Vulkan headers and pkg-config inside Distrobox.</p></section><section class="panel"><h2>07 / Test progress</h2><div id="progressRows"></div></section><section class="panel"><div class="row"><h2>08 / Diagnostics</h2><span id="status" class="status" role="status">Idle</span><button id="cancel" onclick="post('cancel')">Cancel</button><button id="open" onclick="post('open')">Open results</button><button id="exit" onclick="post('exit').then(()=>document.getElementById('status').textContent='Launcher stopped')">Exit launcher</button></div><small id="run"></small><pre id="log" aria-label="Process log">Ready.</pre><pre id="stage" hidden></pre><pre id="report" hidden></pre></section></main><script>
+progress{width:100%;height:9px;accent-color:#ddc39e} .taskrow{margin:12px 0}.taskhead{display:flex;justify-content:space-between;gap:12px;font-size:13px}.taskmeta{color:#a7aebc;font-size:12px} .taskrow[data-state=Completed] progress{accent-color:#78bb98}.taskrow[data-state=Failed] progress{accent-color:#e48a80}</style><main><header><div><h1>SKYFORGED</h1><small>HEAVENLY SWORD / DEVELOPMENT LAUNCHER</small></div><small>__VERSION__ · LINUX</small></header><section class="panel"><h2>Launcher update</h2><p id="updateStatus" role="status" class="muted">Checking GitHub…</p><p id="updateNotes" style="white-space:pre-wrap"></p><div class="row"><button id="checkUpdate" onclick="post('update-check').then(refresh)">Check for updates</button><button id="installUpdate" class="primary" onclick="installUpdate()">Download, install &amp; restart</button></div><progress id="updateProgress" max="100" value="0" aria-label="Update progress" hidden></progress><p id="updateStep" class="muted"></p><p class="muted">Updates use the authenticated GitHub CLI. Local game files and builds are preserved.</p></section><section class="panel"><h2>01 / Game files</h2><p class="muted">Select your decrypted BCES00078 1.10 EBOOT.elf. Original files stay local.</p><div class="row"><input id="elf" placeholder="/home/claw/.../EBOOT.elf" aria-label="ELF path"><button id="browse" onclick="browse()">Browse</button><button data-action="analyze" onclick="start('analyze')">Verify & analyze</button></div></section><section class="panel"><h2>02 / Toolchain</h2><p id="tools" class="muted">Checking tools...</p><div class="row"><button data-action="setup" onclick="start('setup')">Setup / repair tools</button><label for="jobs">Compiler jobs</label><select id="jobs"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></div></section><section class="panel"><h2>03 / Recompile</h2><div class="row"><button data-action="probe" onclick="start('probe')">Run PPU & SPU analysis</button><button data-action="lift" class="primary" onclick="start('lift')">Generate PPU code</button><button data-action="lift-fixed" onclick="start('lift-fixed')">Generate fixed PPU (experimental)</button><button data-action="build" onclick="start('build')">Build & test scaffold</button></div><p class="muted">Experimental: generated PPU and embedded SPU code can be linked with the native runtime. Gameplay is not verified.</p></section><section class="panel"><h2>04 / Validate & compile</h2><p class="muted">Reuse a completed lift. Object checks are separate from the native runtime build.</p><div class="row"><label for="liftRun">Previous lift</label><select id="liftRun" style="max-width:100%"></select></div><div class="row" style="margin-top:12px"><button data-action="validate" onclick="start('validate')">Validate PPU</button><button data-action="spu" onclick="start('spu')">Recompile embedded SPU</button><button data-action="compile-first" onclick="start('compile-first')">Compile first PPU chunk</button><button data-action="compile-all" onclick="start('compile-all')">Compile all PPU chunks</button></div><div class="row"><button data-action="runtime-configure" onclick="start('runtime-configure')">Configure native runtime</button><button data-action="runtime-build" onclick="start('runtime-build')">Build &amp; link native runtime</button></div><p class="muted">Requires Clang, CMake, SDL2 and Vulkan development headers. Does not launch the game.</p><div class="row"><button data-action="export" onclick="start('export')">Export diagnostics</button></div><p id="memory" class="muted"></p><p class="muted">Sequential object compilation, O0, incremental cache. Additional SPU workloads and game compatibility remain incomplete.</p></section><section class="panel"><h2>05 / Native boot & game assets</h2><p class="muted">Choose your extracted disc root (contains PS3_GAME) and optional installed BCES00078 update. Prepare makes a separate local copy; it may need substantial disk space. Original disc and RPCS3 saves are not mapped. Boot tests stop at the chosen time limit; launch is experimental, not playable.</p><div class="row"><input id="disc" placeholder="Disc directory" aria-label="Disc directory"><button id="discBrowse" onclick="browseDir('disc')">Browse disc</button></div><div class="row" style="margin-top:8px"><input id="update" placeholder="Optional update directory: BCES00078" aria-label="Update directory"><button id="updateBrowse" onclick="browseDir('update')">Browse update</button></div><div class="row" style="margin-top:12px"><label for="seconds">Boot test duration</label><select id="seconds"><option>30</option><option>60</option><option>120</option><option>180</option><option>300</option></select><label for="driver">SDL video driver</label><select id="driver"><option value="auto">Auto</option><option value="x11">X11</option><option value="wayland">Wayland</option></select></div><div class="row" style="margin-top:12px"><button data-action="prepare-assets" onclick="start('prepare-assets')">Prepare asset test copy</button><button data-action="boot-empty" onclick="start('boot-empty')">Run empty boot test</button><button class="primary" data-action="boot-assets" onclick="start('boot-assets')">Run boot test with assets</button><button data-action="launch-game" onclick="start('launch-game')">Launch game (experimental)</button><button id="stopGame" onclick="post('cancel')">Stop game</button><button data-action="extract-workload" onclick="start('extract-workload')">Extract observed SPU workload</button></div><p class="muted">Boot progress counts observed initialization checkpoints, not gameplay completion. Use Open results for per-run boot folders; Export diagnostics includes latest completed boot summary.</p></section><section class="panel"><h2>06 / Graphics output tests</h2><p class="muted">Standalone tests, no game code. Each should open a 640 × 360 window cycling red, green and blue twice. Select Auto, X11 or Wayland above. API success is not proof of actual visibility; tell us what you see.</p><div class="row"><button data-action="graphics-sdl" onclick="start('graphics-sdl')">Test SDL window</button><button data-action="graphics-vulkan" class="primary" onclick="start('graphics-vulkan')">Test Vulkan output</button></div><p class="muted">Builds only a small test program. Requires SDL2/Vulkan headers and pkg-config inside Distrobox.</p></section><section class="panel"><h2>07 / Test progress</h2><div id="progressRows"></div></section><section class="panel"><div class="row"><h2>08 / Diagnostics</h2><span id="status" class="status" role="status">Idle</span><button id="cancel" onclick="post('cancel')">Cancel</button><button id="open" onclick="post('open')">Open results</button><button id="exit" onclick="post('exit').then(()=>document.getElementById('status').textContent='Launcher stopped')">Exit launcher</button></div><small id="run"></small><pre id="log" aria-label="Process log">Ready.</pre><pre id="stage" hidden></pre><pre id="report" hidden></pre></section></main><script>
 const token='__TOKEN__', $=id=>document.getElementById(id);let busy=false;
 const tasks={analyze:'Verify game',setup:'Toolchain setup',probe:'PPU & SPU analysis',lift:'Generate PPU code','lift-fixed':'Generate fixed PPU',build:'Scaffold build & tests',validate:'Validate PPU instructions',spu:'Embedded SPU generation','compile-first':'Compile first PPU chunk','compile-all':'Compile all PPU chunks','runtime-configure':'Configure native runtime','runtime-build':'Build & link native runtime','prepare-assets':'Prepare asset copy','boot-empty':'Empty boot test','boot-assets':'Boot test with assets','launch-game':'Launch game','extract-workload':'Extract observed SPU workload','graphics-sdl':'SDL window test','graphics-vulkan':'Vulkan output test',export:'Export diagnostics'};
 const runActions=['validate','spu','compile-first','compile-all','runtime-configure','runtime-build','prepare-assets','boot-empty','boot-assets','launch-game','extract-workload','graphics-sdl','graphics-vulkan','export'];
-let restored=false;
+let restored=false, restarting=false;
+async function installUpdate(){if(confirm('Install the checked Skyforged update and restart? Local builds and assets are preserved.'))await post('update-install').then(refresh)}
 const bootActions=['boot-empty','boot-assets','launch-game'];
 const taskRows={};
 for(const [key,name] of Object.entries(tasks)){
@@ -279,7 +313,7 @@ function renderProgress(d){
   ui.meta.textContent=(p?p.label:'')+(Number.isInteger(t)?' · '+elapsed(t):'');
  }
 }
-async function post(action,extra={}){try{let r=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json','X-Skyforged-Token':token},body:JSON.stringify({action,...extra})});let d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}catch(e){alert(e.message);throw e}}async function browse(){let d=await post('browse');if(d.path)$('elf').value=d.path}async function browseDir(id){let d=await post('browse-dir');if(d.path)$(id).value=d.path}function start(action){if(busy)return; if(['analyze','probe','lift','lift-fixed','boot-empty','boot-assets','launch-game','extract-workload'].includes(action)&&!$('elf').value.trim()){alert('Select EBOOT.elf first.');return}if(action==='setup'&&!confirm('Download pinned ps3recomp and Python dependencies into local/?'))return;if(action==='prepare-assets'&&(!$('disc').value.trim()||!confirm('Copy selected game data into local/ for testing? This may require substantial disk space.')))return;if(action==='launch-game'&&!confirm('Start experimental runtime without a time limit? Stop game to end.'))return;post(action,{elf:$('elf').value,jobs:Number($('jobs').value),run:$('liftRun').value,disc:$('disc').value,update:$('update').value,seconds:Number($('seconds').value),driver:$('driver').value}).then(refresh)}async function refresh(){try{let r=await fetch('/state',{headers:{'X-Skyforged-Token':token},cache:'no-store'});if(!r.ok)return;let d=await r.json();busy=d.busy;let sel=$('liftRun'),previous=sel.value,rs=d.runs||[];if(JSON.stringify(Array.from(sel.options).map(o=>o.value))!==JSON.stringify(rs)){sel.replaceChildren(...rs.map(p=>new Option(p.split('/').pop(),p)));if(rs.includes(previous))sel.value=previous}if(!restored){let p=d.preferences||{};for(const k of ['elf','disc','update','driver','seconds','jobs'])if(p[k]!==undefined&&!$(k).dataset.edited)$(k).value=p[k];if(rs.includes(p.run))sel.value=p.run;restored=true}if(d.memory)$('memory').textContent='System RAM available: '+d.memory.available_mib+' / '+d.memory.total_mib+' MiB';renderProgress(d);$('status').textContent=d.busy?'Running: '+d.action:d.result;$('tools').textContent=d.ready?'Toolchain prepared':'Toolchain not prepared';$('run').textContent=d.run;$('log').textContent=d.log||'Ready.';$('log').scrollTop=$('log').scrollHeight;$('stage').hidden=!d.stage_log;$('stage').textContent=d.stage_log||'';$('report').hidden=!d.status;$('report').textContent=d.status?JSON.stringify(d.status,null,2):'';document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy||(['probe','lift','lift-fixed','spu'].includes(b.dataset.action)&&!d.ready)||(runActions.includes(b.dataset.action)&&!$('liftRun').value));$('stopGame').disabled=!busy||!bootActions.includes(d.action);$('discBrowse').disabled=busy;$('updateBrowse').disabled=busy;$('cancel').disabled=!busy;$('exit').disabled=busy;$('browse').disabled=busy;$('open').disabled=!d.run}catch(e){$('status').textContent='Launcher disconnected'}}for(const k of ['elf','disc','update','driver','seconds','jobs'])$(k).addEventListener('input',()=>$(k).dataset.edited='1');refresh();setInterval(refresh,1000);
+async function post(action,extra={}){try{let r=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json','X-Skyforged-Token':token},body:JSON.stringify({action,...extra})});let d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}catch(e){alert(e.message);throw e}}async function browse(){let d=await post('browse');if(d.path)$('elf').value=d.path}async function browseDir(id){let d=await post('browse-dir');if(d.path)$(id).value=d.path}function start(action){if(busy)return; if(['analyze','probe','lift','lift-fixed','boot-empty','boot-assets','launch-game','extract-workload'].includes(action)&&!$('elf').value.trim()){alert('Select EBOOT.elf first.');return}if(action==='setup'&&!confirm('Download pinned ps3recomp and Python dependencies into local/?'))return;if(action==='prepare-assets'&&(!$('disc').value.trim()||!confirm('Copy selected game data into local/ for testing? This may require substantial disk space.')))return;if(action==='launch-game'&&!confirm('Start experimental runtime without a time limit? Stop game to end.'))return;post(action,{elf:$('elf').value,jobs:Number($('jobs').value),run:$('liftRun').value,disc:$('disc').value,update:$('update').value,seconds:Number($('seconds').value),driver:$('driver').value}).then(refresh)}async function refresh(){try{let r=await fetch('/state',{headers:{'X-Skyforged-Token':token},cache:'no-store'});if(!r.ok)return;let d=await r.json();busy=d.busy;let u=d.update_info||{}; $('updateStatus').textContent=(u.installed?'Installed '+u.installed+' · ':'')+(u.latest?'Latest '+u.latest+' · ':'')+(u.status||'');$('updateNotes').textContent=u.available?(u.notes||'')+'\nUpdate type: '+u.impact:'';$('checkUpdate').disabled=busy||u.status==='Checking'||!!u.restart;$('installUpdate').disabled=busy||!u.available||!!u.restart;let updating=d.action==='update-install';$('updateProgress').hidden=!updating;$('updateProgress').value=updating&&d.progress?100*d.progress.done/d.progress.total:0;$('updateStep').textContent=updating&&d.progress?d.progress.label:'';if(u.restart&&!restarting){restarting=true;await post('update-restart');$('status').textContent='Launcher restarting; open the new browser tab.';return}let sel=$('liftRun'),previous=sel.value,rs=d.runs||[];if(JSON.stringify(Array.from(sel.options).map(o=>o.value))!==JSON.stringify(rs)){sel.replaceChildren(...rs.map(p=>new Option(p.split('/').pop(),p)));if(rs.includes(previous))sel.value=previous}if(!restored){let p=d.preferences||{};for(const k of ['elf','disc','update','driver','seconds','jobs'])if(p[k]!==undefined&&!$(k).dataset.edited)$(k).value=p[k];if(rs.includes(p.run))sel.value=p.run;restored=true}if(d.memory)$('memory').textContent='System RAM available: '+d.memory.available_mib+' / '+d.memory.total_mib+' MiB';renderProgress(d);$('status').textContent=d.busy?'Running: '+d.action:d.result;$('tools').textContent=d.ready?'Toolchain prepared':'Toolchain not prepared';$('run').textContent=d.run;$('log').textContent=d.log||'Ready.';$('log').scrollTop=$('log').scrollHeight;$('stage').hidden=!d.stage_log;$('stage').textContent=d.stage_log||'';$('report').hidden=!d.status;$('report').textContent=d.status?JSON.stringify(d.status,null,2):'';document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy||(['probe','lift','lift-fixed','spu'].includes(b.dataset.action)&&!d.ready)||(runActions.includes(b.dataset.action)&&!$('liftRun').value));$('stopGame').disabled=!busy||!bootActions.includes(d.action);$('discBrowse').disabled=busy;$('updateBrowse').disabled=busy;$('cancel').disabled=!busy||d.action==='update-install';$('exit').disabled=busy;$('browse').disabled=busy;$('open').disabled=!d.run}catch(e){$('status').textContent='Launcher disconnected'}}for(const k of ['elf','disc','update','driver','seconds','jobs'])$(k).addEventListener('input',()=>$(k).dataset.edited='1');refresh();setInterval(refresh,1000);
 </script></html>'''
 
 
@@ -309,12 +343,13 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed():
             return self.reply(403, {'error': 'Invalid host'})
         if self.path == '/':
-            return self.reply(200, PAGE.replace('__TOKEN__', TOKEN), 'text/html')
+            return self.reply(200, PAGE.replace('__TOKEN__', TOKEN).replace('__VERSION__', UPDATE['installed']), 'text/html')
         if self.path == '/state' and self.authorized():
             return self.reply(200, snapshot())
         self.reply(404, {'error': 'Not found'})
 
     def do_POST(self):
+        global RESTART
         if self.path != '/action' or not self.authorized() or self.headers.get('Origin') not in (None, f'http://127.0.0.1:{self.server.server_port}'):
             return self.reply(403, {'error': 'Unauthorized'})
         try:
@@ -323,8 +358,34 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('Invalid request length')
             data = json.loads(self.rfile.read(length))
             action = data['action']
+            if action == 'update-check':
+                with LOCK:
+                    if STATE['busy'] or UPDATE.get('restart') or UPDATE['status'] == 'Checking':
+                        raise ValueError('Finish the current task first.')
+                    UPDATE.update(status='Checking', available=False)
+                threading.Thread(target=check_update, daemon=True).start()
+                return self.reply(200, {})
+            if action == 'update-install':
+                with LOCK:
+                    if STATE['busy'] or not UPDATE.get('available') or UPDATE.get('restart'):
+                        raise ValueError('No checked update available or another task is running.')
+                    commit = UPDATE['commit']
+                    CANCEL.clear()
+                    STATE.update(busy=True, action='update-install', result='Running', log='', run='', progress=None, started=time.monotonic(), elapsed=0)
+                threading.Thread(target=install_update, args=(commit,), daemon=False).start()
+                return self.reply(200, {})
+            if action == 'update-restart':
+                with LOCK:
+                    if STATE['busy'] or not UPDATE.get('restart'):
+                        raise ValueError('No installed update awaiting restart.')
+                    RESTART = True
+                self.reply(200, {})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
             if action == 'cancel':
                 with LOCK:
+                    if STATE['busy'] and STATE['action'] == 'update-install':
+                        raise ValueError('Installation cannot be cancelled while files are being replaced.')
                     if STATE['busy']:
                         CANCEL.set()
                         if PROC is not None:
@@ -376,8 +437,8 @@ class Handler(BaseHTTPRequestHandler):
             if action in RUN_ACTIONS and (not isinstance(selected_run, str) or not selected_run):
                 raise ValueError('Choose a completed lift result.')
             with LOCK:
-                if STATE['busy']:
-                    raise ValueError('A task is already running.')
+                if STATE['busy'] or UPDATE.get('restart'):
+                    raise ValueError('A task is already running or an update requires restart.')
                 CANCEL.clear()
                 LOCAL.mkdir(exist_ok=True)
                 PREFERENCES.update(elf=path, disc=disc, update=update, run=selected_run, seconds=seconds, driver=driver, jobs=jobs)
@@ -413,6 +474,7 @@ def main():
     with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
         url = f'http://127.0.0.1:{server.server_port}/'
         print('Skyforged: ' + url, flush=True)
+        threading.Thread(target=check_update, daemon=True).start()
         if not args.no_browser:
             webbrowser.open(url)
         try:
@@ -425,6 +487,9 @@ def main():
                         os.killpg(PROC.pid, signal.SIGTERM)
                     except ProcessLookupError:
                         pass
+
+    if RESTART:
+        os.execv(sys.executable, [sys.executable, str(ROOT / 'tools/launcher.py'), *sys.argv[1:]])
 
 
 if __name__ == '__main__':
