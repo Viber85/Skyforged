@@ -1,5 +1,5 @@
 {
-  "version": "0.0.9",
+  "version": "0.0.10",
   "impact": "launcher",
-  "notes": "Authenticated launcher updater; X11 default; Vtable/Dispatch selection; sampled Vulkan framebuffer diagnostics. No runtime rebuild required."
+  "notes": "Enable original PS3 guest shaders. Diagnose glslang support, shader initialization, translation and pipeline creation. Reuse existing runtime first; rebuild only if translation support is missing."
 }
