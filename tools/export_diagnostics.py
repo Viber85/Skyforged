@@ -3,10 +3,11 @@ import json
 from validate_build import completed_run, write_report
 
 FIELDS = {
-    "ppu_validation.json": ("schema", "revision", "game", "chunks", "source_lines", "source_bytes", "marker_counts", "todo_mnemonics", "spr_registers", "todo_functions_top", "examples", "todo_unclassified", "files"),
+    "ppu_validation.json": ("schema", "revision", "game", "chunks", "source_lines", "source_bytes", "marker_counts", "todo_mnemonics", "spr_registers", "todo_functions_top", "examples", "todo_unclassified", "files", "warnings"),
     "spu_validation.json": ("images", "registry_generated", "roaming_spu_supported", "execution_verified"),
     "compile_status.json": ("compiler", "optimization", "total_chunks", "requested_chunks", "completed", "native_execution_verified", "linked", "result"),
-    "status.json": ("revision", "game", "stage", "ppu_lift_completed", "native_execution_verified", "loader", "embedded_spu_images", "result"),
+    "runtime_build_status.json": ("configured", "linked", "execution_verified", "profile", "backend", "result"),
+    "status.json": ("revision", "game", "lift_profile", "code_end_exclusive", "stage", "ppu_lift_completed", "native_execution_verified", "loader", "embedded_spu_images", "result"),
 }
 
 
