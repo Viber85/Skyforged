@@ -41,3 +41,7 @@ Reuse completed local lifts. See [upgrade and test instructions](docs/validation
 ## 0.0.5 — Instruction diagnostics & progress
 
 See [upgrade and test instructions](docs/diagnostics.md). Reuse previous results; scan TODO markers by mnemonic and export a single metadata report.
+
+## 0.0.6 — Bounded PPU & Time Base experiment
+
+See [experimental instructions](docs/fixed-lift.md). Adds a separate corrected lift and an optional native runtime configure/link probe.
