@@ -23,7 +23,11 @@ def verify(elf, upstream):
 
 
 def run_stage(upstream, out, name, script, args):
-    command = [sys.executable, "-u", str(upstream / "tools" / script), *map(str, args)]
+    if script == "skyforged_lift_fixes":
+        command = [sys.executable, "-u", str(ROOT / "tools/lift_fixes.py"),
+                   str(upstream / "tools/ppu_lifter.py"), *map(str, args)]
+    else:
+        command = [sys.executable, "-u", str(upstream / "tools" / script), *map(str, args)]
     print(f"Running {name}...", flush=True)
     with (out / (name + ".log")).open("w", encoding="utf-8") as log:
         proc = subprocess.run(command, cwd=upstream, stdout=log, stderr=subprocess.STDOUT)
@@ -31,18 +35,24 @@ def run_stage(upstream, out, name, script, args):
         raise RuntimeError(f"{name} exited with {proc.returncode}; see {name}.log")
 
 
-def run_pipeline(elf, upstream, out, jobs, lift=False):
+def run_pipeline(elf, upstream, out, jobs, lift=False, fixed=False):
     elf, upstream, out = elf.resolve(), upstream.resolve(), out.resolve()
     # Restrict generated proprietary code and diagnostics to the ignored local tree.
     if not out.is_relative_to(ROOT / "local") or out == ROOT / "local":
         raise ValueError("Output must be a new subdirectory of Skyforged/local.")
     verify(elf, upstream)
+    if fixed and not lift:
+        raise ValueError("The fixed lift requires --lift.")
     out.mkdir(parents=True, exist_ok=False)
     loader, generated, spu = out / "ppu", out / "generated", out / "spu"
     for folder in (loader, generated, spu):
         folder.mkdir()
     status = {"revision": PIN, "game": "BCES00078 01.10", "stage": "starting",
               "ppu_lift_completed": False, "native_execution_verified": False}
+    if fixed:
+        from lift_fixes import code_end
+        status["lift_profile"] = "bounded-timebase-v1"
+        status["code_end_exclusive"] = hex(code_end(elf))
     total = 4 if lift else 2
     try:
         progress(0, total, "PPU loader")
@@ -63,7 +73,7 @@ def run_pipeline(elf, upstream, out, jobs, lift=False):
         status["stage"] = "spu_extraction"
         progress(2, total, "SPU extraction complete")
         if lift:
-            run_stage(upstream, out, "ppu_lift", "ppu_lifter.py",
+            run_stage(upstream, out, "ppu_lift", "skyforged_lift_fixes" if fixed else "ppu_lifter.py",
                       [elf, "--functions", functions, "--hle-stubs", imports,
                        "--output", generated, "--jobs", jobs])
             if not any(p.suffix in (".c", ".cpp") for p in generated.rglob("*")):
@@ -93,11 +103,12 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--lift", action="store_true", help="Also generate PPU source and HLE table")
+    parser.add_argument("--fixed", action="store_true", help="Experimental bounded lift and Time Base fix")
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
     try:
-        run_pipeline(args.elf, args.upstream, args.output, args.jobs, args.lift)
+        run_pipeline(args.elf, args.upstream, args.output, args.jobs, args.lift, fixed=args.fixed)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Skyforged: {error}\n")
 
