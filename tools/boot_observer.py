@@ -8,6 +8,7 @@ import time
 from collections import Counter
 from pathlib import Path
 from validate_build import write_report
+from stall_probe import StallProbe
 
 EVENTS = (
     ("[boot] dispatching entry", "Guest entry"),
@@ -33,7 +34,7 @@ FRAME_LIMIT = 24
 
 
 class BootObserver:
-    def __init__(self, out, proc, started):
+    def __init__(self, out, proc, started, debugger=None):
         self.out, self.proc, self.started = out, proc, started
         self.stop_event = threading.Event()
         self.timeline = []
@@ -46,6 +47,7 @@ class BootObserver:
         self.frame_sequence = 0
         self.last_fps_at = None
         self.monitor_error = None
+        self.stall = StallProbe(out, proc, debugger) if debugger is not None else None
         self.worker = threading.Thread(target=self.monitor, daemon=True)
         self.worker.start()
 
@@ -57,6 +59,8 @@ class BootObserver:
             self.timeline.append(dict(t=self.elapsed(), event=label, detail=detail[:200]))
 
     def observe(self, line):
+        if self.stall:
+            self.stall.observe(self.elapsed(), line)
         m = READ.search(line)
         if m:
             self.read_calls += 1
@@ -126,6 +130,7 @@ class BootObserver:
                 raw = (task/"stat").read_text()
                 fields = raw[raw.rfind(")")+2:].split()
                 rows.append(dict(hosttid=int(task.name), state=fields[0],
+                                 comm=raw[raw.index("(")+1:raw.rfind(")")][:80],
                                  cpu_ticks=int(fields[11])+int(fields[12]),
                                  wait_channel=(task/"wchan").read_text().strip()[:100]))
             except (OSError, ValueError, IndexError):
@@ -142,6 +147,8 @@ class BootObserver:
                 self.snapshot_frame()
                 if n%2 == 0:
                     self.snapshot_threads()
+                    if self.stall:
+                        self.stall.tick(self.samples, self.frames, self.threads, self.last_fps_at)
                 n += 1
         except Exception as e:
             self.monitor_error = type(e).__name__
@@ -157,6 +164,8 @@ class BootObserver:
                        ppu_threads_exited=sum("exit_status" in x for x in self.threads.values()),
                        last_fps_at=self.last_fps_at, elapsed=self.elapsed(),
                        monitor_error=self.monitor_error)
+        if self.stall:
+            summary["stall"] = self.stall.finish()
         write_report(self.out,"boot_timeline.json",dict(events=self.timeline,summary=summary))
         write_report(self.out,"frame_history.json",dict(frames=self.frames,total_changes=self.frame_sequence))
         write_report(self.out,"thread_samples.json",dict(guest_threads=self.threads,host_samples=self.samples,
