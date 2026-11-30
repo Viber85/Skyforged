@@ -1,5 +1,5 @@
 {
-  "version": "0.0.15",
-  "impact": "launcher",
-  "notes": "Quiet performance testing with existing O0 executable, optional separate optimized O1 build, reduced log overhead, FPS sample report and latest boot diagnostics ZIP. Existing working runtime preserved; no mandatory rebuild."
+  "version": "0.0.16",
+  "impact": "runtime",
+  "notes": "O1 managed SPU lifecycle fix: cooperative termination and real native join before destroy. Preserves prior O1 executable; incremental O1 rebuild required. Optional quiet native GDB crash capture, live FPS/session checkpoints and exit signal diagnostics."
 }
