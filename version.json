@@ -1,5 +1,5 @@
 {
-  "version": "0.0.11",
-  "impact": "launcher",
-  "notes": "SDL2 controller discovery, 15-second live input test, optional vibration test, virtual PS3 Cross/Start and other buttons through existing PAD_FILE protocol. No runtime rebuild required."
+  "version": "0.0.12",
+  "impact": "runtime",
+  "notes": "Detailed boot timeline, resource read diagnostics, sampled frame history, host thread sampling and Linux evdev controller diagnostics. Optional experimental SPU policy lift and isolated native build; baseline remains unchanged."
 }
