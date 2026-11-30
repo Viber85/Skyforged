@@ -16,3 +16,9 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Compile independent graphics probe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libvulkan-dev pkg-config
+          c++ -std=c++17 -O0 tools/graphics_probe.cpp -o build/graphics_probe $(pkg-config --cflags --libs sdl2 vulkan)
+          python -m compileall -q tools
