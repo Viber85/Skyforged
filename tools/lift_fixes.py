@@ -63,6 +63,9 @@ def main():
     source = patch_source(script.read_text(encoding="utf-8"))
     sys.path.insert(0, str(script.parent))
     sys.argv = [str(script), str(elf), *sys.argv[3:], "--code-end", hex(end)]
+    # The in-memory patched module is inherited by forked Linux workers.
+    import multiprocessing as mp
+    mp.set_start_method("fork", force=True)
     module = types.ModuleType("__main__")
     module.__file__ = str(script)
     sys.modules["__main__"] = module
