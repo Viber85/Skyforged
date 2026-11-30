@@ -6,7 +6,6 @@ import shutil
 import subprocess
 import sys
 import threading
-import time
 from collections import Counter, deque
 from pathlib import Path
 
@@ -24,7 +23,7 @@ def rank_threads(previous, current, guest, hz):
     if dt <= 0:
         return []
     old = {r["hosttid"]: r["cpu_ticks"] for r in previous["threads"]}
-    names = {r["hosttid"]: (tid, r.get("name", "")) for tid, r in guest.items() if "hosttid" in r}
+    names = {r["hosttid"]: (tid, r.get("name", "")) for tid, r in guest.copy().items() if "hosttid" in r}
     rows = []
     for r in current["threads"]:
         tid = r["hosttid"]
