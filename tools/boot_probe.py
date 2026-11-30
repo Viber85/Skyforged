@@ -15,6 +15,7 @@ from pathlib import Path
 from validate_build import completed_run, write_report
 from lift_fixes import EXPECTED_SHA
 from progress import progress
+from boot_observer import BootObserver
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -179,12 +180,13 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False):
     elf, _ = verified_elf(elf)
-    report = json.loads((run / "runtime_build_status.json").read_text())
+    report = json.loads((run / ("policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    binary = run / "runtime_build/MyGameRecomp"
+    build_dir = run / ("runtime_build_policy" if variant == "policy" else "runtime_build")
+    binary = build_dir / "MyGameRecomp"
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
@@ -209,6 +211,9 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                PS3RECOMP_FULLSCREEN="0", PS3RECOMP_VK_FULLSCREEN="0",
                PS3RECOMP_RSX_ENGINE=engine, PS3RECOMP_VK_FPS="1",
                PS3RECOMP_VK_GUEST_PROGRAMS="1")
+    if detailed and mode != "launch-game":
+        (out/"missing-spu").mkdir()
+        env.update(FS_READ_ALL="1", FS_READ_PATH="1", SPU_DUMP_MISS=str(out/"missing-spu"))
     if mode != "launch-game":
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
@@ -242,7 +247,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     shaders = dict(requested=True, initialized=False, setup_failed=False,
                    translation_errors=0, vulkan_creation_errors=0,
                    pipeline_success_events=0, pipeline_failure_events=0,
-                   **shader_build_status(run / "runtime_build"))
+                   **shader_build_status(build_dir))
     pipelines = {}
     input_info = dict(virtual_enabled=pad_file is not None, admitted_presses=[], physical_connections=[], keyboard_fallback_observed=False)
     milestones = MILESTONES + [("guest programs: on (HLSL -> SPIR-V through glslang)", "Guest shaders initialized")]
@@ -255,6 +260,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     with (out / "boot.log").open("w", encoding="utf-8") as log:
         proc = subprocess.Popen(args, cwd=out, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
+        observer = BootObserver(out, proc, started) if detailed and mode != "launch-game" else None
         def expire():
             if proc.poll() is not None:
                 return
@@ -274,6 +280,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             timer.daemon = True
             timer.start()
         for line in proc.stdout:
+            if observer:
+                observer.observe(line)
             m = re.search(r"window: SDL video driver '([^']+)'", line)
             if m:
                 window_driver = m.group(1)
@@ -317,12 +325,15 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             if m:
                 spin[m.group(1)] += 1
             # Repeated waits can flood the launcher; full log is retained up to cap.
+            if detailed and (line.startswith("[fs] read ") or line.startswith("        from /dev_")):
+                continue
             if "[HOTREAD8]" not in line or counts["[HOTREAD8]"] <= 10 or counts["[HOTREAD8]"] % 500 == 0:
                 print(line, end="", flush=True)
         code = proc.wait()
         if timer:
             timer.cancel()
             timer.join()
+        observation = observer.finish() if observer else None
     shaders["distinct_successful_pipelines"] = sum(pipelines.values())
     shaders["distinct_failed_pipelines"] = sum(not ok for ok in pipelines.values())
     shaders["status"] = ("initialized" if shaders["initialized"] else
@@ -330,7 +341,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if not shaders["initialized"]:
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
-    summary = dict(mode=mode, return_code=code, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, runtime_variant=variant, detailed_diagnostics=observation, return_code=code, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -356,6 +367,8 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
+    parser.add_argument("--variant", choices=["baseline","policy"], default="baseline")
+    parser.add_argument("--detailed", action="store_true")
     a = parser.parse_args()
     try:
         run = completed_run(a.run)
@@ -364,7 +377,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
