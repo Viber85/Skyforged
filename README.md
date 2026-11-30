@@ -29,3 +29,7 @@ Optional: add `--log /path/to/RPCS3.log` to collect deduplicated import and SPU 
 ## 0.0.2 — Recompiler Integration
 
 Pinned ps3recomp local adapter: see [setup and test instructions](docs/recompiler.md). The analyzer and C++ smoke-test target remain available. No game execution is implemented.
+
+## 0.0.3 — Linux Development Launcher
+
+Run `bash start-launcher.sh` in a writable checkout (Python 3.10+). See [launcher instructions](docs/launcher.md). The UI runs locally in your browser and automates analyzer, pinned toolchain setup, PPU/SPU probe and optional PPU source generation. This is not a playable build.

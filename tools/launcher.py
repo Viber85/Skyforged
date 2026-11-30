@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Skyforged Linux development launcher. Local browser, no cloud services."""
+import argparse
+import hmac
+import json
+import os
+import secrets
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL = ROOT / 'local'
+UPSTREAM = LOCAL / 'ps3recomp'
+PYTHON = LOCAL / 'venv/bin/python'
+PIN = 'e85647a33ce5f9391788f0e3f52ab395a7fe6a89'
+TOKEN = secrets.token_urlsafe(32)
+LOCK = threading.Lock()
+STATE = dict(busy=False, action='', result='Idle', log='', run='')
+PROC = None
+CANCEL = threading.Event()
+
+
+def append(line):
+    with LOCK:
+        STATE['log'] = (STATE['log'] + line)[-32000:]
+
+
+def command(args):
+    global PROC
+    if CANCEL.is_set():
+        raise RuntimeError('Cancelled')
+    append('$ ' + ' '.join(map(str, args)) + '\n')
+    with LOCK:
+        if CANCEL.is_set():
+            raise RuntimeError('Cancelled')
+        PROC = subprocess.Popen(list(map(str, args)), cwd=ROOT, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors='replace',
+                                bufsize=1, start_new_session=True)
+        proc = PROC
+    try:
+        for line in proc.stdout:
+            append(line)
+        code = proc.wait()
+        if code:
+            raise RuntimeError(f'Command failed (exit {code})')
+        if CANCEL.is_set():
+            raise RuntimeError('Cancelled')
+    finally:
+        with LOCK:
+            PROC = None
+
+
+def setup():
+    if not shutil.which('git'):
+        raise RuntimeError('Git is not installed or not on PATH.')
+    if not UPSTREAM.exists():
+        command(['git', 'clone', '--no-checkout', 'https://github.com/sp00nznet/ps3recomp.git', UPSTREAM])
+        command(['git', '-C', UPSTREAM, 'checkout', '--detach', PIN])
+    else:
+        revision = subprocess.check_output(['git', '-C', str(UPSTREAM), 'rev-parse', 'HEAD'], text=True).strip()
+        if revision != PIN:
+            raise RuntimeError('Existing local/ps3recomp is not at the pinned revision. Move it aside and retry.')
+    dirty = subprocess.check_output(['git', '-C', str(UPSTREAM), 'status', '--porcelain', '--untracked-files=no'], text=True).strip()
+    if dirty:
+        raise RuntimeError('Upstream has modified tracked files. Use a clean checkout.')
+    if not PYTHON.is_file():
+        command([sys.executable, '-m', 'venv', LOCAL / 'venv'])
+    command([PYTHON, '-m', 'pip', 'install', '-r', UPSTREAM / 'requirements.txt'])
+    (LOCAL / 'toolchain-ready').write_text(PIN, encoding='utf-8')
+
+
+def ready():
+    marker = LOCAL / 'toolchain-ready'
+    return PYTHON.is_file() and (UPSTREAM / 'tools/ppu_loader.py').is_file() and marker.is_file() and marker.read_text(encoding='utf-8') == PIN
+
+
+def worker(action, path, jobs):
+    try:
+        LOCAL.mkdir(exist_ok=True)
+        if action == 'setup':
+            setup()
+        elif action == 'build':
+            if not shutil.which('cmake'):
+                raise RuntimeError('CMake is missing. This optional scaffold build requires CMake and a C++ compiler.')
+            command(['cmake', '-S', ROOT, '-B', LOCAL / 'build', '-DCMAKE_BUILD_TYPE=Release'])
+            command(['cmake', '--build', LOCAL / 'build', '--parallel', jobs])
+            command(['ctest', '--test-dir', LOCAL / 'build', '--output-on-failure'])
+        else:
+            elf = Path(path).expanduser().resolve(strict=True)
+            if not elf.is_file():
+                raise ValueError('Select the decrypted EBOOT.elf file.')
+            out = LOCAL / (action + '-' + time.strftime('%Y%m%d-%H%M%S') + '-' + secrets.token_hex(3))
+            with LOCK:
+                STATE['run'] = str(out)
+            if action == 'analyze':
+                command([sys.executable, ROOT / 'tools/analyze.py', elf, '--output', out / 'report.json'])
+                report = json.loads((out / 'report.json').read_text())
+                append('Detected build: ' + str(report.get('known_build') or 'Unknown') + '\n')
+                append('SHA-256: ' + report['sha256'] + '\n')
+                append('Embedded SPU candidates: ' + str(len(report['embedded_spu_candidates'])) + '\n')
+            else:
+                if not ready():
+                    raise RuntimeError('Run Setup tools first.')
+                args = [PYTHON, ROOT / 'tools/recompile.py', elf, '--upstream', UPSTREAM, '--output', out, '--jobs', jobs]
+                if action == 'lift':
+                    args.append('--lift')
+                command(args)
+        with LOCK:
+            STATE['result'] = 'Completed' if not CANCEL.is_set() else 'Cancelled'
+    except Exception as error:
+        append(str(error) + '\n')
+        with LOCK:
+            STATE['result'] = 'Cancelled' if CANCEL.is_set() else 'Failed'
+    finally:
+        with LOCK:
+            STATE['busy'] = False
+
+
+def snapshot():
+    with LOCK:
+        data = dict(STATE)
+    data['ready'] = ready()
+    folder = Path(data['run']) if data['run'] else None
+    if folder and folder.is_dir():
+        logs = sorted(folder.glob('*.log'), key=lambda p: p.stat().st_mtime)
+        if logs:
+            try:
+                with logs[-1].open('rb') as f:
+                    f.seek(max(0, logs[-1].stat().st_size - 12000))
+                    data['stage_log'] = logs[-1].name + '\n' + f.read().decode('utf-8', 'replace')
+            except OSError:
+                pass
+        status = folder / 'status.json'
+        if status.is_file():
+            try:
+                data['status'] = json.loads(status.read_text())
+            except (OSError, ValueError):
+                pass
+    return data
+
+
+PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Skyforged</title><style>
+*{box-sizing:border-box}body{margin:0;background:#111419;color:#e5e8ed;font:15px system-ui,sans-serif}main{max-width:1000px;margin:auto;padding:28px}header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #343943;padding-bottom:18px}h1{font-size:24px;letter-spacing:3px;color:#ddc39e;margin:0}small,.muted{color:#a7aebc}h2{font-size:18px;margin:0 0 12px}.panel{background:#1b2028;border:1px solid #343943;border-radius:12px;padding:20px;margin-top:16px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}input,select,button{font:inherit;border:1px solid #49515e;border-radius:7px;background:#262d37;color:#eef0f4;padding:12px}input{flex:1;min-width:200px}button{cursor:pointer}button.primary{background:#ddc39e;color:#17191e;font-weight:650}button:disabled{opacity:.42;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #ddc39e;outline-offset:3px}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;background:#111419;padding:14px;border-radius:8px;font-size:12px}label{color:#bfc6d1}p{line-height:1.55}.status{color:#ddc39e;font-weight:650}a{color:#ddc39e}@media(max-width:700px){main{padding:14px}.panel{padding:14px}}
+</style><main><header><div><h1>SKYFORGED</h1><small>HEAVENLY SWORD / DEVELOPMENT LAUNCHER</small></div><small>0.0.3 · LINUX</small></header><section class="panel"><h2>01 / Game files</h2><p class="muted">Select your decrypted BCES00078 1.10 EBOOT.elf. Original files stay local.</p><div class="row"><input id="elf" placeholder="/home/claw/.../EBOOT.elf" aria-label="ELF path"><button id="browse" onclick="browse()">Browse</button><button data-action="analyze" onclick="start('analyze')">Verify & analyze</button></div></section><section class="panel"><h2>02 / Toolchain</h2><p id="tools" class="muted">Checking tools...</p><div class="row"><button data-action="setup" onclick="start('setup')">Setup / repair tools</button><label for="jobs">Compiler jobs</label><select id="jobs"><option>1</option><option selected>2</option><option>4</option><option>8</option></select></div></section><section class="panel"><h2>03 / Recompile</h2><div class="row"><button data-action="probe" onclick="start('probe')">Run PPU & SPU analysis</button><button data-action="lift" class="primary" onclick="start('lift')">Generate PPU code</button><button data-action="build" onclick="start('build')">Build & test scaffold</button></div><p class="muted">Experimental: generates local code and reports only. SPU lifting and playable runtime are not implemented.</p></section><section class="panel"><div class="row"><h2>04 / Diagnostics</h2><span id="status" class="status" role="status">Idle</span><button id="cancel" onclick="post('cancel')">Cancel</button><button id="open" onclick="post('open')">Open results</button><button id="exit" onclick="post('exit').then(()=>document.getElementById('status').textContent='Launcher stopped')">Exit launcher</button></div><small id="run"></small><pre id="log" aria-label="Process log">Ready.</pre><pre id="stage" hidden></pre><pre id="report" hidden></pre></section></main><script>
+const token='__TOKEN__', $=id=>document.getElementById(id);let busy=false;async function post(action,extra={}){try{let r=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json','X-Skyforged-Token':token},body:JSON.stringify({action,...extra})});let d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}catch(e){alert(e.message);throw e}}async function browse(){let d=await post('browse');if(d.path)$('elf').value=d.path}function start(action){if(busy)return; if(['analyze','probe','lift'].includes(action)&&!$('elf').value.trim()){alert('Select EBOOT.elf first.');return}if(action==='setup'&&!confirm('Download pinned ps3recomp and Python dependencies into local/?'))return;post(action,{elf:$('elf').value,jobs:Number($('jobs').value)}).then(refresh)}async function refresh(){try{let r=await fetch('/state',{headers:{'X-Skyforged-Token':token},cache:'no-store'});if(!r.ok)return;let d=await r.json();busy=d.busy;$('status').textContent=d.busy?'Running: '+d.action:d.result;$('tools').textContent=d.ready?'Toolchain prepared':'Toolchain not prepared';$('run').textContent=d.run;$('log').textContent=d.log||'Ready.';$('log').scrollTop=$('log').scrollHeight;$('stage').hidden=!d.stage_log;$('stage').textContent=d.stage_log||'';$('report').hidden=!d.status;$('report').textContent=d.status?JSON.stringify(d.status,null,2):'';document.querySelectorAll('[data-action]').forEach(b=>b.disabled=busy||(['probe','lift'].includes(b.dataset.action)&&!d.ready));$('cancel').disabled=!busy;$('exit').disabled=busy;$('browse').disabled=busy;$('open').disabled=!d.run}catch(e){$('status').textContent='Launcher disconnected'}}refresh();setInterval(refresh,1000);
+</script></html>'''
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def reply(self, status, data, kind='application/json'):
+        body = (json.dumps(data) if kind == 'application/json' else data).encode('utf-8')
+        self.send_response(status)
+        self.send_header('Content-Type', kind + '; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Referrer-Policy', 'no-referrer')
+        self.end_headers()
+        self.wfile.write(body)
+
+    def allowed(self):
+        return self.headers.get('Host') == f'127.0.0.1:{self.server.server_port}'
+
+    def authorized(self):
+        return self.allowed() and hmac.compare_digest(self.headers.get('X-Skyforged-Token', ''), TOKEN)
+
+    def do_GET(self):
+        if not self.allowed():
+            return self.reply(403, {'error': 'Invalid host'})
+        if self.path == '/':
+            return self.reply(200, PAGE.replace('__TOKEN__', TOKEN), 'text/html')
+        if self.path == '/state' and self.authorized():
+            return self.reply(200, snapshot())
+        self.reply(404, {'error': 'Not found'})
+
+    def do_POST(self):
+        if self.path != '/action' or not self.authorized() or self.headers.get('Origin') not in (None, f'http://127.0.0.1:{self.server.server_port}'):
+            return self.reply(403, {'error': 'Unauthorized'})
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+            if not 0 < length <= 16384:
+                raise ValueError('Invalid request length')
+            data = json.loads(self.rfile.read(length))
+            action = data['action']
+            if action == 'cancel':
+                with LOCK:
+                    if STATE['busy']:
+                        CANCEL.set()
+                        if PROC is not None:
+                            try:
+                                os.killpg(PROC.pid, signal.SIGTERM)
+                            except ProcessLookupError:
+                                pass
+                return self.reply(200, {})
+            if action == 'exit':
+                with LOCK:
+                    if STATE['busy']:
+                        raise ValueError('Cancel or finish the running task first.')
+                self.reply(200, {})
+                threading.Thread(target=self.server.shutdown, daemon=True).start()
+                return
+            if action == 'browse':
+                if not shutil.which('kdialog'):
+                    raise ValueError('KDialog unavailable. Paste the full ELF path from your file manager.')
+                proc = subprocess.run(['kdialog', '--getopenfilename', str(Path.home()), '*.elf *.ELF'], capture_output=True, text=True)
+                return self.reply(200, {'path': proc.stdout.strip() if proc.returncode == 0 else ''})
+            if action == 'open':
+                with LOCK:
+                    folder = STATE['run']
+                if not folder or not Path(folder).is_dir():
+                    raise ValueError('No result directory available yet.')
+                subprocess.Popen(['xdg-open', folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self.reply(200, {})
+            if action not in ('setup', 'analyze', 'probe', 'lift', 'build'):
+                raise ValueError('Unknown action')
+            path, jobs = data.get('elf', ''), data.get('jobs', 2)
+            if not isinstance(path, str) or type(jobs) is not int or jobs not in (1, 2, 4, 8):
+                raise ValueError('Invalid input')
+            if action in ('analyze', 'probe', 'lift') and not path.strip():
+                raise ValueError('Select an ELF file.')
+            with LOCK:
+                if STATE['busy']:
+                    raise ValueError('A task is already running.')
+                CANCEL.clear()
+                STATE.update(busy=True, action=action, result='Running', log='', run='')
+            threading.Thread(target=worker, args=(action, path, jobs), daemon=True).start()
+            self.reply(200, {})
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            self.reply(400, {'error': str(exc)})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--no-browser', action='store_true')
+    args = parser.parse_args()
+    if not sys.platform.startswith('linux'):
+        parser.error('This launcher currently supports Linux only.')
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        url = f'http://127.0.0.1:{server.server_port}/'
+        print('Skyforged: ' + url, flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            with LOCK:
+                CANCEL.set()
+                if PROC is not None:
+                    try:
+                        os.killpg(PROC.pid, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+
+
+if __name__ == '__main__':
+    main()
