@@ -1,5 +1,5 @@
 {
-  "version": "0.0.14",
-  "impact": "runtime",
-  "notes": "Managed lifted SPU stop 0x110 receive-event service with real bound queues, local runtime overlay, pre-patch executable backup, mutex-owner and DMA diagnostics. Rebuild existing experimental policy runtime once; reuse generated PPU and SPU code."
+  "version": "0.0.15",
+  "impact": "launcher",
+  "notes": "Quiet performance testing with existing O0 executable, optional separate optimized O1 build, reduced log overhead, FPS sample report and latest boot diagnostics ZIP. Existing working runtime preserved; no mandatory rebuild."
 }
