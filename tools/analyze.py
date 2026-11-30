@@ -7,6 +7,7 @@ import struct
 from pathlib import Path
 
 KNOWN = {
+    "fa79594375749fb096b3fe161786fcb1c595878731f496aa12ca6baf6c1200b3": "BCES00078 01.00 (unsupported for lifting)",
     "77f6024f89a7de4ab8e397209309a2f5df575b9b1731dc5f610e5223a3a19f15": "BCES00078 01.10"
 }
 PPU_HASH = "PPU-4b7d01f72325d0da3b42bec6f2e45f28a3a0dc10"

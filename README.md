@@ -33,3 +33,7 @@ Pinned ps3recomp local adapter: see [setup and test instructions](docs/recompile
 ## 0.0.3 — Linux Development Launcher
 
 Run `bash start-launcher.sh` in a writable checkout (Python 3.10+). See [launcher instructions](docs/launcher.md). The UI runs locally in your browser and automates analyzer, pinned toolchain setup, PPU/SPU probe and optional PPU source generation. This is not a playable build.
+
+## 0.0.4 — Code Validation & Native Compilation probe
+
+Reuse completed local lifts. See [upgrade and test instructions](docs/validation.md). Object-only diagnostic compilation, no native executable yet.
