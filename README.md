@@ -61,3 +61,7 @@ See [launcher updates](docs/updater.md). Authenticate once with the GitHub CLI, 
 ## 0.0.10 — Guest PS3 shader activation
 
 See [guest shader diagnostics](docs/guest-shaders.md). Existing builds are reused first; incremental rebuild only if glslang translation support is missing.
+
+## 0.0.11 — Controller diagnostics and virtual PS3 input
+
+See [controller tests](docs/controller.md). Existing native builds are reused; the pinned runtime already provides PAD_FILE button injection.
