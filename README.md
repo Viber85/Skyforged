@@ -23,3 +23,5 @@ python tools/analyze.py /path/to/EBOOT.elf --output local/report.json
 ```
 
 The analyzer reports ELF segments, SHA-256, and embedded SPU ELF candidates; it does not execute or recompile game code. See docs/roadmap.md for next steps.
+
+Optional: add `--log /path/to/RPCS3.log` to collect deduplicated import and SPU metadata. The log must be from the matching game build. Never publish raw reports without review.
