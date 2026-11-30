@@ -50,7 +50,7 @@ class QuietStall:
             if m: self.guest.setdefault(m[1],{})["name"]=m[2][:100]
             m=re.search(r"\[THREAD (\d+)\] host thread started,.*hosttid=(\d+)",line)
             if m: self.guest.setdefault(m[1],{})["hosttid"]=int(m[2])
-            if any(k in line for k in ("[SPU]","[sky-task]","[spu]","[spurs-pm]","[mfc-list]","[rsx engine]","[RSX FPS]","[null-","[sky-memory]","ReadyCountStore")):
+            if any(k in line for k in ("[SPU]","[sky-task]","[spu]","[spurs-pm]","[mfc-list]","[rsx engine]","[RSX FPS]","[null-","[sky-memory]","[sky-alloc]","ReadyCountStore")):
                 self.recent.append({"t":t,"line":line.strip()[:400]})
 
     def sample(self):
