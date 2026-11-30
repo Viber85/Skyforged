@@ -53,3 +53,7 @@ See [native boot tests](docs/native-boot.md). Reuse the linked runtime, prepare 
 ## 0.0.8 — Graphics output diagnostics
 
 See [graphics tests](docs/graphics-tests.md). Enable the pinned runtime's Linux window explicitly, test SDL and Vulkan presentation independently, and select bounded boot duration. No recompilation of the game is required.
+
+## 0.0.9 — Launcher updates and framebuffer diagnostics
+
+See [launcher updates](docs/updater.md). Authenticate once with the GitHub CLI, then check for updates automatically on startup and install with explicit confirmation. Boot tests can select the RSX engine and capture the latest sampled framebuffer. Existing local builds and assets are preserved.
