@@ -18,6 +18,8 @@ from progress import progress
 from boot_observer import BootObserver
 from stall_probe import Debugger
 from crash_probe import CrashDebugger
+from quiet_stall import QuietStall
+from export_diagnostics import export
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -182,7 +184,9 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False):
+    if quiet_stall and mode != 'boot-assets':
+        raise ValueError('Quiet stall capture requires a timed boot with assets.')
     elf, _ = verified_elf(elf)
     report = json.loads((run / ("optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
@@ -230,6 +234,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if detailed and mode != "launch-game":
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
+    if quiet_stall:
+        env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="300")
     if pad_file is not None:
         pad_file = Path(pad_file).resolve(strict=True)
         if len(os.fsencode(pad_file)) >= 512 or not pad_file.is_file():
@@ -254,6 +260,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     truncated = False
     timed = threading.Event()
     forced = threading.Event()
+    shutdown_lock = threading.Lock()
+    shutdown_reason = None
     window_driver = None
     swapchain = None
     headless = False
@@ -280,7 +288,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         log.write("[Skyforged] boot_id=" + out.name + " runtime_patch=" + json.dumps(report.get("runtime_patch")) + " spurs_admission=" + ("ready-count" if real_admission else "legacy") + "\n")
         log.flush()
         crash = CrashDebugger(out) if crash_debug and mode != "launch-game" else None
-        debugger = Debugger(out) if detailed and mode != "launch-game" else None
+        debugger = Debugger(out) if (detailed or quiet_stall) and mode != "launch-game" else None
         try:
             proc = subprocess.Popen((crash or debugger).wrap(args) if (crash or debugger) else args, cwd=out, env=env, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
@@ -290,20 +298,27 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             if crash:
                 crash.close()
             raise
-        observer = BootObserver(out, proc, started, debugger) if debugger else None
+        observer = BootObserver(out, proc, started, debugger) if detailed and debugger else None
+        def shutdown(reason):
+            nonlocal shutdown_reason
+            with shutdown_lock:
+                if proc.poll() is not None or shutdown_reason is not None:
+                    return
+                shutdown_reason = reason
+                if reason == "time_limit":
+                    timed.set()
+                print("Boot shutdown requested: " + reason, flush=True)
+                try:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    forced.set()
+                    proc.kill()
+                except ProcessLookupError:
+                    pass
         def expire():
-            if proc.poll() is not None:
-                return
-            timed.set()
-            print("Boot test time limit reached; requesting shutdown.", flush=True)
-            try:
-                proc.terminate()
-                proc.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                forced.set()
-                proc.kill()
-            except ProcessLookupError:
-                pass
+            shutdown("time_limit")
+        quiet = QuietStall(out, proc, started, debugger, shutdown) if quiet_stall else None
         timer = None
         if mode != "launch-game":
             timer = threading.Timer(seconds, expire)
@@ -322,6 +337,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 last_live=now
             if observer:
                 observer.observe(line)
+            if quiet:
+                quiet.observe(line)
             m = re.search(r"window: SDL video driver '([^']+)'", line)
             if m:
                 window_driver = m.group(1)
@@ -386,6 +403,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             timer.join()
         crash_result = crash.finish() if crash else None
         observation = observer.finish() if observer else None
+        quiet_result = quiet.finish() if quiet else None
         if observation and observation.get("stall"):
             print("Stall diagnostics: "+json.dumps(observation["stall"]), flush=True)
     shaders["distinct_successful_pipelines"] = sum(pipelines.values())
@@ -396,7 +414,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -407,7 +425,12 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
     write_report(out, "boot_status.json", summary)
     write_report(run, "boot_status.json", summary)
-    if (code != 0 and not timed.is_set()) or "Guest PPU entry running" not in seen:
+    try:
+        export(run, boot_dir=out)
+        print("Diagnostics ZIP ready: " + str(run/"skyforged_latest_boot.zip"), flush=True)
+    except (OSError, ValueError, RuntimeError) as error:
+        print("Automatic diagnostics export failed: " + str(error), flush=True)
+    if (code != 0 and not timed.is_set() and shutdown_reason != "stall_capture") or "Guest PPU entry running" not in seen:
         raise RuntimeError("Boot stopped before completion; inspect boot.log.")
 
 
@@ -426,7 +449,10 @@ def main():
     parser.add_argument("--detailed", action="store_true")
     parser.add_argument("--crash-debug", action="store_true")
     parser.add_argument("--real-admission", action="store_true")
+    parser.add_argument("--quiet-stall", action="store_true")
     a = parser.parse_args()
+    if a.quiet_stall and (a.detailed or a.crash_debug):
+        parser.error("Choose one diagnostic mode.")
     if a.detailed and a.crash_debug:
         parser.error("Choose either detailed stall diagnostics or quiet crash capture.")
     try:
@@ -436,7 +462,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
