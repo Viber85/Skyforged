@@ -262,6 +262,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     progress(0, len(milestones), "Starting native process (boot milestones, not game completion)")
     print("Boot log: " + str(out / "boot.log"), flush=True)
     with (out / "boot.log").open("w", encoding="utf-8") as log:
+        log.write("[Skyforged] boot_id=" + out.name + " runtime_patch=" + json.dumps(report.get("runtime_patch")) + "\n")
+        log.flush()
         debugger = Debugger(out) if detailed and mode != "launch-game" else None
         try:
             proc = subprocess.Popen(debugger.wrap(args) if debugger else args, cwd=out, env=env, stdout=subprocess.PIPE,
@@ -353,7 +355,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if not shaders["initialized"]:
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
-    summary = dict(mode=mode, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
