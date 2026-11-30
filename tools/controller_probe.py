@@ -7,6 +7,7 @@ import os
 import time
 from pathlib import Path
 from progress import progress
+import evdev_probe
 from validate_build import completed_run, write_report
 
 BUTTONS = ("Cross/A", "Circle/B", "Square/X", "Triangle/Y", "Select", "Guide", "Start",
@@ -50,12 +51,16 @@ def probe(run, rumble=False):
                   input_observed=False, rumble_requested=rumble)
     lib = None
     opened = []
+    ev_handles = {}
     baseline = {}
     try:
         lib = sdl_library()
         lib.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", b"1")
         lib.SDL_SetHint(b"SDL_GAMECONTROLLER_USE_BUTTON_LABELS", b"0")
-        progress(0, 16, "Initialize SDL2 game controllers")
+        progress(0, 16, "Initialize SDL2 and Linux evdev discovery")
+        report["evdev_devices"], ev_handles = evdev_probe.discover()
+        report["evdev_input_observed"] = False
+        print(f"Linux evdev candidates: {len(report['evdev_devices'])}", flush=True)
         if lib.SDL_Init(0x00002000 | 0x00000200 | 0x00004000) != 0:
             raise RuntimeError("SDL controller initialization failed: " + decoded(lib.SDL_GetError()))
         report["initialized"] = True
@@ -83,6 +88,8 @@ def probe(run, rumble=False):
         start = time.monotonic()
         tick = 0
         while True:
+            evdev_probe.poll(ev_handles)
+            report['evdev_input_observed'] = any(d['buttons_seen'] or d['axes_seen'] for d in report['evdev_devices'])
             lib.SDL_GameControllerUpdate()
             lib.SDL_JoystickUpdate()
             for h, mapped, d in opened:
@@ -123,6 +130,7 @@ def probe(run, rumble=False):
         report["error"] = str(error)
         raise
     finally:
+        evdev_probe.close(ev_handles)
         if lib:
             for h, mapped, d in opened:
                 if mapped:
