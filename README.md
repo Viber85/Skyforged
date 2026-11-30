@@ -65,3 +65,11 @@ See [guest shader diagnostics](docs/guest-shaders.md). Existing builds are reuse
 ## 0.0.11 — Controller diagnostics and virtual PS3 input
 
 See [controller tests](docs/controller.md). Existing native builds are reused; the pinned runtime already provides PAD_FILE button injection.
+
+## 0.0.12 experimental diagnostics and SPU policy
+
+Keep the existing fixed lift and asset-test workspace. In the launcher, run **Detect & test controller** while moving the controls: the report now includes Linux evdev candidates, access failures and observed gamepad input. Evdev is diagnostic only; the virtual PS3 controls remain available during gameplay tests.
+
+Use **Runtime: Baseline**, **Dispatch (guest shaders)**, **X11**, **Detailed diagnostics: On**, and a 300-second asset boot. Let the timed test finish rather than cancelling it, so reports are finalized. Reuse the prepared asset workspace. Each completed detailed boot writes `boot_timeline.json`, `thread_samples.json`, `resource_reads.json`, `frame_history.json` and sampled PPM images in `frames/` inside its boot folder. The read log is capped; counters continue. Host thread samples are not proof of guest deadlock. Missing SPU dumps, if produced, are local only and must not be uploaded or committed.
+
+**Generate SPU policy candidate** lifts the verified 11,136-byte observed policy at candidate LS entry 0xA00, registers fingerprint 0x6B514E2ED3D9A6C6 as experimental image 4, and preserves existing embedded SPU sources. **Build experimental policy runtime** creates an independent build directory, may require recompiling native PPU objects, and does not replace the baseline executable. Only select **Experimental SPU policy** after successful link. Run the same boot settings and compare the results. Candidate lift, link and guest execution require local verification; they are not established by this release alone. Return to Baseline if the policy runtime fails. Do not prepare assets again unless intentionally starting over.
