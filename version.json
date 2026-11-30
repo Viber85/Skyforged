@@ -1,5 +1,5 @@
 {
-  "version": "0.0.17",
-  "impact": "runtime",
-  "notes": "Explicit SPURS taskset/slot handoff, corrected task identity logs, memory allocation failure diagnostics, optional real SPURS admission, and pre-gameplay O1 backup. Incremental O1 rebuild required; generated code unchanged."
+  "version": "0.0.18",
+  "impact": "launcher",
+  "notes": "Quiet post-intro stall capture with all-thread GDB stack, independent CPU/wait sampling, 10s FPS silence trigger, automatic shutdown after capture if still silent, sparse local frame dump and automatic final ZIP. No native rebuild required."
 }
