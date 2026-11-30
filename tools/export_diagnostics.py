@@ -10,7 +10,7 @@ GRAPHICS_FIELDS = ("mode", "requested_driver", "actual_driver", "compiled", "win
 FIELDS = {
     "sdl_graphics_status.json": GRAPHICS_FIELDS,
     "vulkan_graphics_status.json": GRAPHICS_FIELDS,
-    "boot_status.json": ("mode", "return_code", "elapsed_seconds", "timed_out", "forced_kill", "duration_limit", "requested_driver", "actual_window_driver", "window_requested", "swapchain", "headless_fallback", "visible_window_verified", "milestones", "counts", "unknown_rsx", "missing_spu", "spin_functions", "log_truncated", "gameplay_verified"),
+    "boot_status.json": ("mode", "return_code", "elapsed_seconds", "timed_out", "forced_kill", "duration_limit", "requested_driver", "actual_window_driver", "window_requested", "swapchain", "headless_fallback", "visible_window_verified", "requested_rsx_engine", "last_rsx_fps", "frame", "milestones", "counts", "unknown_rsx", "missing_spu", "spin_functions", "log_truncated", "gameplay_verified"),
     "spu_observed.json": ("address", "size", "fingerprint", "file_offset", "extracted", "lifted", "registered", "entry_verified"),
     "ppu_validation.json": ("schema", "revision", "game", "chunks", "source_lines", "source_bytes", "marker_counts", "todo_mnemonics", "spr_registers", "todo_functions_top", "examples", "todo_unclassified", "files", "warnings"),
     "spu_validation.json": ("images", "registry_generated", "roaming_spu_supported", "execution_verified"),
