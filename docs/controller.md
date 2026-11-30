@@ -1,0 +1,13 @@
+# Controller tests (0.0.11)
+
+Update through the launcher and select the existing fixed lift. No native runtime rebuild, root access, kernel driver or system-wide virtual DS4 is required. The pinned runtime maps recognized SDL GameControllers to its virtual PS3 pads; the first available controller normally occupies port 0. Physical DS4/DualSense and Steam Input are supported only insofar as SDL recognizes and opens them. SIXAXIS remains static; analog motion injection and remapping unrecognized raw joysticks are not implemented.
+
+1. In Controller configuration, select Detect & test controller. Leave sticks at rest initially, then move them and press A/B/X/Y, shoulders, triggers, D-pad and Start during the 15-second test. The status shows devices, mapping/open status, sampled current input and observed controls. Test vibration & input additionally requests a brief rumble on mapped devices reporting support. A successful command does not prove physical vibration.
+2. Select X11, Dispatch, 180 seconds and Run boot test with assets. When the autosave screen appears, use the physical bottom face button (A), or switch to the launcher browser and click Cross (X) under Virtual PS3 controller. Click once and wait for the game's response. If necessary try Start once. The browser need not focus the game for virtual input.
+3. Export diagnostics. Send controller_status.json, boot.log, boot_status.json and frame.ppm (if present). The log message [cellPad] PAD_FILE press 0x4000 confirms admission of the Cross command, not necessarily that the game acted on it.
+
+The virtual buttons use the upstream PAD_FILE protocol for port 0, with 12 fresh reports per press, and a private temporary file per game session. A pending command must be consumed before the next can be queued. Commands are not automatically repeated. Temporary files are cleaned on normal worker completion. A test is completed when its 15-second observation interval ends, even if no input is detected; inspect the result fields. Device detection is sampled at test start; reconnect and run a new test after changing Steam Input or connecting a controller. The live preview samples at one-second intervals, and the seen list accumulates shorter presses sampled at 25ms intervals. No controller firmware/settings are changed.
+
+If no physical controller is recognized inside Distrobox, compare SteamOS controller settings, Steam Input and device accessibility. If a joystick is visible but unmapped, collect its details before adding a device-specific mapping. No blind permission changes or uinput driver installation.
+
+Remaining tasks: real SIXAXIS, physical pad mapping fixes if needed, raw SPU workload and Wayland swapchain.
