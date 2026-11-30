@@ -1,5 +1,5 @@
 {
-  "version": "0.0.18",
-  "impact": "launcher",
-  "notes": "Quiet post-intro stall capture with all-thread GDB stack, independent CPU/wait sampling, 10s FPS silence trigger, automatic shutdown after capture if still silent, sparse local frame dump and automatic final ZIP. No native rebuild required."
+  "version": "0.0.19",
+  "impact": "runtime",
+  "notes": "Targeted local PPU allocator trace: bounded allocation returns and loop register snapshots. Rebuild only affected generated chunks using existing O1 build. Prior O1 preserved; automatic quiet stall capture and final ZIP unchanged. No guest allocator semantics changed."
 }
