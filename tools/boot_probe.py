@@ -179,7 +179,7 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None):
     elf, _ = verified_elf(elf)
     report = json.loads((run / "runtime_build_status.json").read_text())
     if not report.get("linked"):
@@ -212,6 +212,14 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
     if mode != "launch-game":
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
+    if pad_file is not None:
+        pad_file = Path(pad_file).resolve(strict=True)
+        if len(os.fsencode(pad_file)) >= 512 or not pad_file.is_file():
+            raise ValueError("Invalid virtual pad file")
+        env["PAD_FILE"] = str(pad_file)
+        print("Virtual controller port 0: ready for launcher button presses", flush=True)
+    else:
+        env.pop("PAD_FILE", None)
     if driver == "auto":
         env.pop("SDL_VIDEODRIVER", None)
     else:
@@ -236,6 +244,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
                    pipeline_success_events=0, pipeline_failure_events=0,
                    **shader_build_status(run / "runtime_build"))
     pipelines = {}
+    input_info = dict(virtual_enabled=pad_file is not None, admitted_presses=[], physical_connections=[], keyboard_fallback_observed=False)
     milestones = MILESTONES + [("guest programs: on (HLSL -> SPIR-V through glslang)", "Guest shaders initialized")]
     if engine == "dispatch":
         milestones = [(token, label) for token, label in milestones if label != "First RSX draw command"]
@@ -282,6 +291,12 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
             elif not truncated:
                 log.write("\n[Skyforged] log capped at 16 MiB; counters continue.\n")
                 truncated = True
+            if '[cellPad] PAD_FILE press ' in line and len(input_info['admitted_presses']) < 256:
+                input_info['admitted_presses'].append(line.strip().split('PAD_FILE press ', 1)[1][:20])
+            if '[cellPad] SDL controller ' in line and len(input_info['physical_connections']) < 32:
+                input_info['physical_connections'].append(line.strip()[:250])
+            if '[cellPad] keyboard fallback active' in line:
+                input_info['keyboard_fallback_observed'] = True
             observe_shader_line(line, shaders, pipelines)
             for token, label in milestones:
                 if label == "First dispatch pipeline created" and "[rsx engine] pipeline " not in line:
@@ -321,7 +336,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable'):
                    requested_driver=driver, actual_window_driver=window_driver,
                    window_requested=True, swapchain=swapchain, headless_fallback=headless,
                    visible_window_verified=False, requested_rsx_engine=engine, last_rsx_fps=last_fps,
-                   shaders=shaders, frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
+                   shaders=shaders, input=input_info, frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
     write_report(out, "boot_status.json", summary)
@@ -340,6 +355,7 @@ def main():
     parser.add_argument("--seconds", type=int, choices=[30,60,120,180,300], default=30)
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
+    parser.add_argument("--pad-file", type=Path)
     a = parser.parse_args()
     try:
         run = completed_run(a.run)
@@ -348,7 +364,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
