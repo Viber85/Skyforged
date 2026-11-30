@@ -222,17 +222,20 @@ def write_if_changed(path, content):
     os.replace(tmp, path)
 
 
-def prepare(upstream, port, lifecycle=False):
+def prepare(upstream, port, lifecycle=False, gameplay=False):
     # Compute every replacement before changing the local port.
     from spu_lifecycle_patch import transform as lifecycle_transform
     replacements = {p: transform(p, (upstream/p).read_text()) for p in FILES}
     if lifecycle:
         replacements = {p: lifecycle_transform(p, src) for p, src in replacements.items()}
+    if gameplay:
+        import spurs_task_patch
+        replacements.update({p: spurs_task_patch.transform(p, (upstream/p).read_text()) for p in spurs_task_patch.FILES})
     root = port / "skyforged_event_overlay"
     for p, content in replacements.items():
         write_if_changed(root/p, content)
     cmake = [MARK, 'get_target_property(_sky_sources ps3recomp_runtime SOURCES)']
-    for p in FILES:
+    for p in replacements:
         parent = str(Path(p).parent)
         cmake.extend([
             'list(FIND _sky_sources "${PS3RECOMP_DIR}/'+p+'" _sky_index)',
@@ -254,4 +257,4 @@ def prepare(upstream, port, lifecycle=False):
         write_if_changed(main, original+include)
     elif include.strip() not in original:
         raise ValueError("Unexpected existing Skyforged CMake overlay marker")
-    return {"profile": "managed-spu-event-v2" if lifecycle else "managed-spu-event-v1", "sources": list(FILES), **({"lifecycle": "cooperative-terminate-v1"} if lifecycle else {})}
+    return {"profile": "managed-spu-event-v3" if gameplay else "managed-spu-event-v2" if lifecycle else "managed-spu-event-v1", "sources": list(replacements), **({"lifecycle": "cooperative-terminate-v1"} if lifecycle else {}), **({"task_dispatch": "explicit-taskset-slot-v1", "memory_diagnostics": True} if gameplay else {})}
