@@ -222,10 +222,12 @@ def write_if_changed(path, content):
     os.replace(tmp, path)
 
 
-def prepare(upstream, port):
+def prepare(upstream, port, lifecycle=False):
     # Compute every replacement before changing the local port.
     from spu_lifecycle_patch import transform as lifecycle_transform
-    replacements = {p: lifecycle_transform(p, transform(p, (upstream/p).read_text())) for p in FILES}
+    replacements = {p: transform(p, (upstream/p).read_text()) for p in FILES}
+    if lifecycle:
+        replacements = {p: lifecycle_transform(p, src) for p, src in replacements.items()}
     root = port / "skyforged_event_overlay"
     for p, content in replacements.items():
         write_if_changed(root/p, content)
@@ -252,4 +254,4 @@ def prepare(upstream, port):
         write_if_changed(main, original+include)
     elif include.strip() not in original:
         raise ValueError("Unexpected existing Skyforged CMake overlay marker")
-    return {"profile": "managed-spu-event-v2", "sources": list(FILES), "lifecycle": "cooperative-terminate-v1"}
+    return {"profile": "managed-spu-event-v2" if lifecycle else "managed-spu-event-v1", "sources": list(FILES), **({"lifecycle": "cooperative-terminate-v1"} if lifecycle else {})}
