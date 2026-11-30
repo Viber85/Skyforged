@@ -215,7 +215,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if detailed and mode != "launch-game":
         (out/"missing-spu").mkdir()
         env.update(FS_READ_ALL="1", FS_READ_PATH="1", SPU_DUMP_MISS=str(out/"missing-spu"),
-                   SPURS_PM_TRACE="1", SPURS_EF_STATS="1")
+                   SPURS_PM_TRACE="1", SPURS_EF_STATS="1", MUTEX_WATCH="2",
+                   SPU_DMA_REPEAT_LOG="4", LV2_ERRDBG="1")
     if mode != "launch-game":
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
@@ -231,6 +232,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env.pop("SDL_VIDEODRIVER", None)
     else:
         env["SDL_VIDEODRIVER"] = driver
+    print("Runtime patch: " + json.dumps(report.get("runtime_patch")), flush=True)
     args = [str(binary), str(elf)]
     seen = set()
     counts = Counter()
@@ -320,7 +322,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 if token in line and label not in seen:
                     seen.add(label)
                     progress(len(seen), len(milestones), label)
-            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed"):
+            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed", "[sky-spu] bind", "[sky-spu] receive wait", "[sky-spu] receive reply", "[dma-repeat]", "identical transfers"):
                 if tag in line:
                     counts[tag] += 1
             m = re.search(r"\[RSX\] unknown method (0x[0-9A-Fa-f]+)", line)
@@ -351,7 +353,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if not shaders["initialized"]:
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
-    summary = dict(mode=mode, runtime_variant=variant, detailed_diagnostics=observation, return_code=code, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
