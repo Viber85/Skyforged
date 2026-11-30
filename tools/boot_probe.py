@@ -218,6 +218,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                PS3RECOMP_FULLSCREEN="0", PS3RECOMP_VK_FULLSCREEN="0",
                PS3RECOMP_RSX_ENGINE=engine, PS3RECOMP_VK_FPS="1",
                PS3RECOMP_VK_GUEST_PROGRAMS="1")
+    if crash_debug and mode != "launch-game":
+        env.update(SPU_DMA_REPEAT_LOG="4", LV2_ERRDBG="1")
     if detailed and mode != "launch-game":
         (out/"missing-spu").mkdir()
         env.update(FS_READ_ALL="1", FS_READ_PATH="1", SPU_DUMP_MISS=str(out/"missing-spu"),
