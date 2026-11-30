@@ -138,9 +138,16 @@ static int sky_spu_receive_stop(spu_context* spu)
     if (!spu->ch_out_mbox.count) rc = (int32_t)CELL_EINVAL;
     else {
         key = spu_channel_read(&spu->ch_out_mbox);
-        if (spu->ch_in_mbox.count || spu->rcv_evt_n)
+        if (spu->ch_in_mbox.count || spu->rcv_evt_n) {
+            /* An occupied inbound mailbox yields one error word, not stale
+             * data appended after that word. Serialize with host producers. */
+            SPU_CH_LOCK(&spu->ch_in_mbox);
+            spu->ch_in_mbox.count = 0;
+            spu->ch_in_mbox.head = 0;
+            spu->ch_in_mbox.value = 0;
+            SPU_CH_UNLOCK(&spu->ch_in_mbox);
             rc = (int32_t)CELL_EBUSY;
-        else {
+        } else {
             AcquireSRWLockShared(&s_spu_port_lock);
             for (int i = 0; i < 32; ++i)
                 if (t->sky_in_queue[i].queue && t->sky_in_queue[i].key == key) {
