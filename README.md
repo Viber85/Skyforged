@@ -45,3 +45,7 @@ See [upgrade and test instructions](docs/diagnostics.md). Reuse previous results
 ## 0.0.6 — Bounded PPU & Time Base experiment
 
 See [experimental instructions](docs/fixed-lift.md). Adds a separate corrected lift and an optional native runtime configure/link probe.
+
+## 0.0.7 — Native boot diagnostics
+
+See [native boot tests](docs/native-boot.md). Reuse the linked runtime, prepare a local copy of disc/update resources, run bounded boot tests, extract the observed raw SPU workload and export categorized runtime diagnostics.
