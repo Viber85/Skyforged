@@ -85,6 +85,7 @@ def transform(path, src):
         return src.replace("!*stop", "!__atomic_load_n(stop, __ATOMIC_ACQUIRE)").replace("|| *stop)", "|| __atomic_load_n(stop, __ATOMIC_ACQUIRE))")
     if path != "runtime/syscalls/lv2_register.c":
         return src
+    src = once(src,"#include <string.h>","#include <string.h>\n#include <time.h>")
     src = once(src,"    int                 evt_bind_n;","    int                 evt_bind_n;\n    int sky_joinable;")
     # Keep the original fallback callers working; check actual creation on the lifted path.
     src = once(src,"static void spu_spawn_host_thread(","static int spu_spawn_host_thread(")
