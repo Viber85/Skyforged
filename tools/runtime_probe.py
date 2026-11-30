@@ -40,7 +40,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
     status_path = run / ("optimized_runtime_status.json" if optimized else "policy_runtime_status.json" if policy else "runtime_build_status.json")
     build_dir = run / ("runtime_build_optimized" if optimized else "runtime_build_policy" if policy else "runtime_build")
     binary = build_dir / "MyGameRecomp"
-    backup = build_dir / "MyGameRecomp.pre-event-fix"
+    backup = build_dir / ("MyGameRecomp.pre-lifecycle" if optimized else "MyGameRecomp.pre-event-fix")
+    backup_status = run / ("optimized_pre_lifecycle_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
     try:
@@ -53,12 +54,12 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not previous.get("runtime_patch") and not backup.exists():
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (previous.get("runtime_patch",{}).get("profile") == "managed-spu-event-v1" if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
-                write_report(run, "policy_pre_event_status.json", previous)
-            report["runtime_patch"] = spu_event_patch.prepare(upstream, port)
+                write_report(run, backup_status.name, previous)
+            report["runtime_patch"] = spu_event_patch.prepare(upstream, port, lifecycle=optimized)
             print("SPU event patch prepared; only runtime sources changed.", flush=True)
         total = 2 if build else 1
         progress(0, total, "Configure native runtime (Vulkan)")
@@ -86,19 +87,21 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
     except Exception as error:
         report["result"] = "failed"
         report["error"] = str(error)
-        if policy and backup.is_file() and (run/"policy_pre_event_status.json").is_file():
+        if policy and backup.is_file() and backup_status.is_file():
             try:
                 restored = binary.with_suffix(".restore")
                 shutil.copy2(backup, restored)
                 os.replace(restored, binary)
                 report["previous_binary_restored"] = True
-                previous = json.loads((run/"policy_pre_event_status.json").read_text())
+                previous = json.loads(backup_status.read_text())
                 print("Experimental build failed; pre-event executable restored.", flush=True)
             except OSError:
                 report["previous_binary_restored"] = False
         raise
     finally:
-        if policy and not optimized:
+        if optimized:
+            write_report(run, "lifecycle_build_status.json", report)
+        elif policy:
             write_report(run, "event_patch_build_status.json", report)
         write_report(run, status_path.name, previous if report.get("previous_binary_restored") else report)
 
