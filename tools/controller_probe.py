@@ -50,6 +50,7 @@ def probe(run, rumble=False):
                   input_observed=False, rumble_requested=rumble)
     lib = None
     opened = []
+    baseline = {}
     try:
         lib = sdl_library()
         lib.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", b"1")
@@ -96,7 +97,9 @@ def probe(run, rumble=False):
                 get_axis = lib.SDL_GameControllerGetAxis if mapped else lib.SDL_JoystickGetAxis
                 pressed = [name for n,name in enumerate(names) if get_button(h,n)]
                 values = {name:int(get_axis(h,n)) for n,name in enumerate(axes)}
-                active_axes = [name for name,val in values.items() if abs(val) > 9000]
+                if d["index"] not in baseline:
+                    baseline[d["index"]] = dict(values)
+                active_axes = [name for name,val in values.items() if abs(val - baseline[d["index"]].get(name, 0)) > 9000]
                 d["active_buttons"], d["axes"] = pressed, values
                 d["buttons_seen"] = sorted(set(d["buttons_seen"]) | set(pressed))
                 d["axes_seen"] = sorted(set(d["axes_seen"]) | set(active_axes))
