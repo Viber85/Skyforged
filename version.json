@@ -1,5 +1,5 @@
 {
-  "version": "0.0.13",
-  "impact": "launcher",
-  "notes": "Post-GameData stall detector, host thread CPU interval ranking, synchronization and HOTREAD8 history, SPURS policy tracing, optional one-shot GDB backtrace. Reuse existing native runtime; no recompilation required."
+  "version": "0.0.14",
+  "impact": "runtime",
+  "notes": "Managed lifted SPU stop 0x110 receive-event service with real bound queues, local runtime overlay, pre-patch executable backup, mutex-owner and DMA diagnostics. Rebuild existing experimental policy runtime once; reuse generated PPU and SPU code."
 }
