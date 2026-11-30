@@ -1,5 +1,5 @@
 {
-  "version": "0.0.12",
-  "impact": "runtime",
-  "notes": "Detailed boot timeline, resource read diagnostics, sampled frame history, host thread sampling and Linux evdev controller diagnostics. Optional experimental SPU policy lift and isolated native build; baseline remains unchanged."
+  "version": "0.0.13",
+  "impact": "launcher",
+  "notes": "Post-GameData stall detector, host thread CPU interval ranking, synchronization and HOTREAD8 history, SPURS policy tracing, optional one-shot GDB backtrace. Reuse existing native runtime; no recompilation required."
 }
