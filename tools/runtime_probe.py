@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 from validate_build import completed_run, check_upstream, write_report
 from progress import progress
+from boot_probe import shader_build_status
 from recompile import ROOT
 
 
@@ -37,10 +38,14 @@ def runtime_probe(run, upstream, build):
                "-DPS3RECOMP_DIR=" + str(upstream), "-DRECOMP_DIR=" + str(run / "generated"),
                "-DSPU_DIR=" + str(spu), "-DPORT_ENABLE_SPU=ON",
                "-DPS3RECOMP_RSX_VULKAN=ON", "-DPS3RECOMP_BUILD_TESTS=OFF",
-               "-DCMAKE_BUILD_TYPE=Debug", "-DCMAKE_C_FLAGS_DEBUG=-O0 -g0",
+               "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DCMAKE_BUILD_TYPE=Debug", "-DCMAKE_C_FLAGS_DEBUG=-O0 -g0",
                "-DCMAKE_CXX_FLAGS_DEBUG=-O0 -g0"]
         subprocess.run(cmd, check=True)
         report["configured"] = True
+        report["shader_build"] = shader_build_status(build_dir)
+        print("Shader build metadata: " + json.dumps(report["shader_build"]), flush=True)
+        if report["shader_build"]["translation_build_flag"] is not True:
+            print("Guest shader translation not confirmed. Check glslang-devel and spirv-tools-devel before building.", flush=True)
         progress(1, total, "Native runtime configured")
         if build:
             subprocess.run([cmake, "--build", str(build_dir), "--parallel", "1",
