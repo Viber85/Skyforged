@@ -1,6 +1,8 @@
 """Configure and build the upstream Linux port template without running the game."""
 import argparse
 import json
+import os
+import spu_event_patch
 import shutil
 import subprocess
 from pathlib import Path
@@ -29,6 +31,13 @@ def runtime_probe(run, upstream, build, policy=False):
         raise ValueError("Generate the three embedded SPU programs for this lift first.")
     report = dict(configured=False, linked=False, execution_verified=False,
                   profile="bounded-timebase-v1", backend="Vulkan", variant="policy" if policy else "baseline", result="started")
+    previous = None
+    status_path = run / ("policy_runtime_status.json" if policy else "runtime_build_status.json")
+    build_dir = run / ("runtime_build_policy" if policy else "runtime_build")
+    binary = build_dir / "MyGameRecomp"
+    backup = build_dir / "MyGameRecomp.pre-event-fix"
+    if policy and status_path.is_file():
+        previous = json.loads(status_path.read_text())
     try:
         cmake, cc, cxx = (shutil.which(x) for x in ("cmake", "clang", "clang++"))
         if not (cmake and cc and cxx):
@@ -36,7 +45,16 @@ def runtime_probe(run, upstream, build, policy=False):
         port = run / ("runtime_port_policy" if policy else "runtime_port")
         if not port.exists():
             shutil.copytree(upstream / "templates/project", port)
-        build_dir = run / ("runtime_build_policy" if policy else "runtime_build")
+        if policy:
+            # Preserve the last known pre-overlay executable, without replacing
+            # it on retries. The separate baseline remains untouched.
+            if binary.is_file() and previous and previous.get("linked") and not previous.get("runtime_patch") and not backup.exists():
+                tmp = backup.with_suffix(".tmp")
+                shutil.copy2(binary, tmp)
+                os.replace(tmp, backup)
+                write_report(run, "policy_pre_event_status.json", previous)
+            report["runtime_patch"] = spu_event_patch.prepare(upstream, port)
+            print("SPU event patch prepared; only runtime sources changed.", flush=True)
         total = 2 if build else 1
         progress(0, total, "Configure native runtime (Vulkan)")
         cmd = [cmake, "-S", str(port), "-B", str(build_dir),
@@ -62,9 +80,21 @@ def runtime_probe(run, upstream, build, policy=False):
     except Exception as error:
         report["result"] = "failed"
         report["error"] = str(error)
+        if policy and backup.is_file() and (run/"policy_pre_event_status.json").is_file():
+            try:
+                restored = binary.with_suffix(".restore")
+                shutil.copy2(backup, restored)
+                os.replace(restored, binary)
+                report["previous_binary_restored"] = True
+                previous = json.loads((run/"policy_pre_event_status.json").read_text())
+                print("Experimental build failed; pre-event executable restored.", flush=True)
+            except OSError:
+                report["previous_binary_restored"] = False
         raise
     finally:
-        write_report(run, "policy_runtime_status.json" if policy else "runtime_build_status.json", report)
+        if policy:
+            write_report(run, "event_patch_build_status.json", report)
+        write_report(run, status_path.name, previous if report.get("previous_binary_restored") else report)
 
 
 def main():
