@@ -117,10 +117,19 @@ def transform(path, src):
             } else if (t->running) {
 #ifdef _WIN32
                 if (t->finish_event)""")
-    src = once(src,"                if (t->local_store) {\n                    free(t->local_store);",
-               """                if (!sky_spu_reap(t,0)) return (int64_t)(int32_t)CELL_EBUSY;
-                if (t->local_store) {
-                    free(t->local_store);""")
+    src = once(src,"        for (int i = 0; i < 8 && i < (int)g->num_threads; i++) {\n            uint32_t idx = g->thread_indices[i];\n            if (idx < MAX_SPU_THREADS) {\n                spu_thread_t* t = &s_spu_threads[idx];\n                if (t->local_store)",
+               """        /* Reap every managed native handle before freeing any context. */
+        for (uint32_t i=0; i<g->num_threads && i<8; ++i) {
+            uint32_t idx=g->thread_indices[i];
+            if (idx<MAX_SPU_THREADS && s_spu_threads[idx].in_use &&
+                !sky_spu_reap(&s_spu_threads[idx],0))
+                return (int64_t)(int32_t)CELL_EBUSY;
+        }
+        for (int i = 0; i < 8 && i < (int)g->num_threads; i++) {
+            uint32_t idx = g->thread_indices[i];
+            if (idx < MAX_SPU_THREADS) {
+                spu_thread_t* t = &s_spu_threads[idx];
+                if (t->local_store)""")
     src = once(src,"    if (g) {\n        g->state = SPU_GROUP_STATE_STOPPED;\n        g->cause = SPU_GROUP_CAUSE_TERMINATED;",
                """    if (g) {
         int managed=sky_spu_terminate_managed(g,status);
