@@ -183,10 +183,10 @@ def frame_summary(path):
 
 def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False):
     elf, _ = verified_elf(elf)
-    report = json.loads((run / ("policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
+    report = json.loads((run / ("optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    build_dir = run / ("runtime_build_policy" if variant == "policy" else "runtime_build")
+    build_dir = run / ("runtime_build_optimized" if variant == "optimized" else "runtime_build_policy" if variant == "policy" else "runtime_build")
     binary = build_dir / "MyGameRecomp"
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
@@ -205,6 +205,10 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     out = run / ("boot-" + time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(3).hex())
     out.mkdir()
     env = os.environ.copy()
+    # Explicitly disable the upstream redirected-stderr verbose default in quiet mode.
+    env["PS3_VERBOSE"] = "1" if detailed and mode != "launch-game" else "0"
+    for key in ("FS_READ_ALL","FS_READ_PATH","SPU_DUMP_MISS","SPURS_PM_TRACE","SPURS_EF_STATS","MUTEX_WATCH","SPU_DMA_REPEAT_LOG","LV2_ERRDBG","PS3RECOMP_VK_DUMP","PS3RECOMP_VK_DUMP_EVERY"):
+        env.pop(key, None)
     env.update(PS3_VFS_ROOT=str(workspace / "disc"), PS3_HDD0_ROOT=str(workspace / "hdd0"),
                PS3_HDD1_ROOT=str(workspace / "cache"), PS3_DEV_FLASH=str(workspace / "flash"),
                PS3_STDIO_UNBUFFERED="1",
@@ -217,7 +221,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env.update(FS_READ_ALL="1", FS_READ_PATH="1", SPU_DUMP_MISS=str(out/"missing-spu"),
                    SPURS_PM_TRACE="1", SPURS_EF_STATS="1", MUTEX_WATCH="2",
                    SPU_DMA_REPEAT_LOG="4", LV2_ERRDBG="1")
-    if mode != "launch-game":
+    if detailed and mode != "launch-game":
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
     if pad_file is not None:
@@ -248,6 +252,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     swapchain = None
     headless = False
     last_fps = None
+    fps_samples = []
+    suppressed = 0
     shaders = dict(requested=True, initialized=False, setup_failed=False,
                    translation_errors=0, vulkan_creation_errors=0,
                    pipeline_success_events=0, pipeline_failure_events=0,
@@ -302,11 +308,13 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 swapchain = m.group(1)
             if "[RSX FPS]" in line:
                 last_fps = line.strip()[:300]
+                m_fps = re.search(r"display=([0-9.]+) guest=([0-9.]+)", line)
+                if m_fps and len(fps_samples)<3600:
+                    fps_samples.append({"t": round(time.monotonic()-started, 2), "display": float(m_fps[1]), "guest": float(m_fps[2])})
             if "window disabled, continuing headless" in line:
                 headless = True
             if size < 16 * 1024 * 1024:
                 log.write(line)
-                log.flush()
                 size += len(line.encode("utf-8"))
             elif not truncated:
                 log.write("\n[Skyforged] log capped at 16 MiB; counters continue.\n")
@@ -337,8 +345,10 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             if m:
                 spin[m.group(1)] += 1
             # Repeated waits can flood the launcher; full log is retained up to cap.
-            if detailed and (line.startswith("[fs] read ") or line.startswith("        from /dev_")):
-                continue
+            if line.startswith(("[fs] read ", "        from /dev_", "[WAIT]", "[spurs-pm] RUN#", "[spurs-pm] END", "[spurs-pm] DMA", "[spurs-pm] exit-to-kernel", "[evt] port_send(")):
+                suppressed += 1
+                if suppressed > 20 and suppressed % 1000 != 0:
+                    continue
             if "[HOTREAD8]" not in line or counts["[HOTREAD8]"] <= 10 or counts["[HOTREAD8]"] % 500 == 0:
                 print(line, end="", flush=True)
         code = proc.wait()
@@ -355,7 +365,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if not shaders["initialized"]:
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
-    summary = dict(mode=mode, boot_id=out.name, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, elapsed_seconds=round(time.monotonic()-started),
+    write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="detailed" if detailed and mode != "launch-game" else "quiet", fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -381,7 +392,7 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
-    parser.add_argument("--variant", choices=["baseline","policy"], default="baseline")
+    parser.add_argument("--variant", choices=["baseline","policy","optimized"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
     a = parser.parse_args()
     try:
