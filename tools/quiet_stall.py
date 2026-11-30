@@ -103,9 +103,8 @@ class QuietStall:
                     with self.lock:
                         still_silent=self.fps_at==before
                     if self.debugger.status.get("status")=="captured" and still_silent and self.proc.poll() is None:
-                        self.auto_stopped=True
+                        self.auto_stopped=bool(self.stop_game("stall_capture"))
                         self.save()
-                        self.stop_game("stall_capture")
                         break
                 if int(now)%5==0: self.save()
         except Exception as e:
