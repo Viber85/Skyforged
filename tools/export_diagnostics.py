@@ -3,6 +3,8 @@ import json
 from validate_build import completed_run, write_report
 
 FIELDS = {
+    "boot_status.json": ("mode", "return_code", "elapsed_seconds", "timed_out", "milestones", "counts", "unknown_rsx", "missing_spu", "spin_functions", "log_truncated", "gameplay_verified"),
+    "spu_observed.json": ("address", "size", "fingerprint", "file_offset", "extracted", "lifted", "registered", "entry_verified"),
     "ppu_validation.json": ("schema", "revision", "game", "chunks", "source_lines", "source_bytes", "marker_counts", "todo_mnemonics", "spr_registers", "todo_functions_top", "examples", "todo_unclassified", "files", "warnings"),
     "spu_validation.json": ("images", "registry_generated", "roaming_spu_supported", "execution_verified"),
     "compile_status.json": ("compiler", "optimization", "total_chunks", "requested_chunks", "completed", "native_execution_verified", "linked", "result"),
