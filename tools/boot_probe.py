@@ -303,7 +303,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             nonlocal shutdown_reason
             with shutdown_lock:
                 if proc.poll() is not None or shutdown_reason is not None:
-                    return
+                    return False
                 shutdown_reason = reason
                 if reason == "time_limit":
                     timed.set()
@@ -316,6 +316,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                     proc.kill()
                 except ProcessLookupError:
                     pass
+                return True
         def expire():
             shutdown("time_limit")
         quiet = QuietStall(out, proc, started, debugger, shutdown) if quiet_stall else None
