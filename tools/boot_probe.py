@@ -17,6 +17,7 @@ from lift_fixes import EXPECTED_SHA
 from progress import progress
 from boot_observer import BootObserver
 from stall_probe import Debugger
+from crash_probe import CrashDebugger
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -181,7 +182,7 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False):
     elf, _ = verified_elf(elf)
     report = json.loads((run / ("optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
@@ -274,13 +275,16 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     with (out / "boot.log").open("w", encoding="utf-8") as log:
         log.write("[Skyforged] boot_id=" + out.name + " runtime_patch=" + json.dumps(report.get("runtime_patch")) + "\n")
         log.flush()
+        crash = CrashDebugger(out) if crash_debug and mode != "launch-game" else None
         debugger = Debugger(out) if detailed and mode != "launch-game" else None
         try:
-            proc = subprocess.Popen(debugger.wrap(args) if debugger else args, cwd=out, env=env, stdout=subprocess.PIPE,
+            proc = subprocess.Popen((crash or debugger).wrap(args) if (crash or debugger) else args, cwd=out, env=env, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, errors="replace", bufsize=1)
         except BaseException:
             if debugger:
                 debugger.close()
+            if crash:
+                crash.close()
             raise
         observer = BootObserver(out, proc, started, debugger) if debugger else None
         def expire():
@@ -303,6 +307,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             timer.start()
         write_report(out,"session_status.json",{"boot_id":out.name,"state":"running","pid":proc.pid,"runtime_variant":variant})
         for line in proc.stdout:
+            if crash and "[boot] dispatching entry" in line:
+                crash.start(proc.pid)
             tail.append(line.rstrip()[:500])
             now = time.monotonic()
             if now-last_live >= 5:
@@ -374,6 +380,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         if timer:
             timer.cancel()
             timer.join()
+        crash_result = crash.finish() if crash else None
         observation = observer.finish() if observer else None
         if observation and observation.get("stall"):
             print("Stall diagnostics: "+json.dumps(observation["stall"]), flush=True)
@@ -385,7 +392,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="detailed" if detailed and mode != "launch-game" else "quiet", fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, runtime_patch=report.get("runtime_patch"), detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -413,7 +420,10 @@ def main():
     parser.add_argument("--pad-file", type=Path)
     parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
+    parser.add_argument("--crash-debug", action="store_true")
     a = parser.parse_args()
+    if a.detailed and a.crash_debug:
+        parser.error("Choose either detailed stall diagnostics or quiet crash capture.")
     try:
         run = completed_run(a.run)
         if a.action == "prepare-assets":
@@ -421,7 +431,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
