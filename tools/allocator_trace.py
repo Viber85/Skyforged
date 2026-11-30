@@ -101,8 +101,9 @@ def prepare(run,port):
         if hits:
             results.append((path.name,patched))
             found.extend(hits); loops.extend(labels)
-    if sorted(found)!=sorted(TARGETS):
-        raise ValueError("Expected allocator definitions missing or duplicated: "+str(found))
+    required={"00A77B74","00A7F3F8"}
+    if not required.issubset(found) or len(found)!=len(set(found)):
+        raise ValueError("Required allocator definitions missing or duplicated: "+str(found))
     write_if_changed(root/"sky_allocator_trace.hpp",HEADER)
     cmake=["get_target_property(_sky_ppu MyGameRecomp SOURCES)"]
     for name,src in results:
@@ -128,4 +129,5 @@ def prepare(run,port):
     elif include.strip() not in original:
         raise ValueError("Unexpected allocator overlay marker")
     return {"profile":"allocator-observation-v1","functions":found,"loop_labels":loops,
-            "changed_chunks":[name for name,_ in results]}
+            "changed_chunks":[name for name,_ in results],
+            "missing_optional_functions":sorted(set(TARGETS)-set(found))}
