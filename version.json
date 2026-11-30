@@ -1,5 +1,5 @@
 {
-  "version": "0.0.16",
+  "version": "0.0.17",
   "impact": "runtime",
-  "notes": "O1 managed SPU lifecycle fix: cooperative termination and real native join before destroy. Preserves prior O1 executable; incremental O1 rebuild required. Optional quiet native GDB crash capture, live FPS/session checkpoints and exit signal diagnostics."
+  "notes": "Explicit SPURS taskset/slot handoff, corrected task identity logs, memory allocation failure diagnostics, optional real SPURS admission, and pre-gameplay O1 backup. Incremental O1 rebuild required; generated code unchanged."
 }
