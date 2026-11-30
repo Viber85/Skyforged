@@ -114,20 +114,22 @@ def boot(run, elf, mode):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
         workspace = run / "boot-empty"
-        for name in ("disc", "hdd0", "cache"):
+        for name in ("disc", "hdd0", "cache", "flash"):
             (workspace / name).mkdir(parents=True, exist_ok=True)
     else:
         workspace = run / "asset-test"
         if not (workspace / "ready.json").is_file():
             raise ValueError("Prepare asset test copy first.")
         (workspace / "cache").mkdir(exist_ok=True)
+    (workspace / "flash").mkdir(exist_ok=True)
     if any(p.is_symlink() for p in workspace.rglob("*")):
         raise ValueError("Unexpected symlink in workspace.")
     out = run / ("boot-" + time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(3).hex())
     out.mkdir()
     env = os.environ.copy()
     env.update(PS3_VFS_ROOT=str(workspace / "disc"), PS3_HDD0_ROOT=str(workspace / "hdd0"),
-               PS3_HDD1_ROOT=str(workspace / "cache"), PS3_STDIO_UNBUFFERED="1",
+               PS3_HDD1_ROOT=str(workspace / "cache"), PS3_DEV_FLASH=str(workspace / "flash"),
+               PS3_STDIO_UNBUFFERED="1",
                PS3_TITLE="Skyforged — Heavenly Sword")
     args = [str(binary), str(elf)]
     if mode != "launch-game":
