@@ -1,0 +1,5 @@
+{
+  "version": "0.0.9",
+  "impact": "launcher",
+  "notes": "Authenticated launcher updater; X11 default; Vtable/Dispatch selection; sampled Vulkan framebuffer diagnostics. No runtime rebuild required."
+}
