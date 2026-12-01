@@ -20,7 +20,7 @@ from stall_probe import Debugger
 from crash_probe import CrashDebugger
 from quiet_stall import QuietStall
 from export_diagnostics import export
-from portable_tools import game_library_env
+from portable_tools import game_library_env, prefer_host_radv
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -213,7 +213,9 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     out = run / ("boot-" + time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(3).hex())
     out.mkdir()
     write_report(out,"session_status.json",{"boot_id":out.name,"state":"starting","runtime_variant":variant,"runtime_patch":report.get("runtime_patch")})
-    env, library_info = game_library_env(binary, os.environ.copy())
+    env, library_info = game_library_env(binary, os.environ.copy(), out / 'shader-libs')
+    env, gpu_info = prefer_host_radv(env)
+    library_info['vulkan_driver'] = gpu_info
     print("Runtime libraries: " + json.dumps(library_info), flush=True)
     # Explicitly disable the upstream redirected-stderr verbose default in quiet mode.
     env["PS3_VERBOSE"] = "1" if detailed and mode != "launch-game" else "0"

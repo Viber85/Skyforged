@@ -39,3 +39,32 @@ class PortableToolTests(unittest.TestCase):
                 selected,info=p.game_library_env(Path("/tmp/MyGameRecomp"),env)
                 self.assertIs(selected,env)
                 self.assertEqual(info["mode"],"unresolved")
+
+    def test_isolated_shader_libs(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d); lib=base/"lib"; lib.mkdir()
+            (lib/"libSPIRV.so.16").touch()
+            missing={"status":"checked","missing":["libSPIRV.so.16"]}
+            resolved={"status":"checked","missing":[]}
+            with patch.dict(os.environ,{"SKYFORGED_PAYLOAD":"test","CONDA_PREFIX":d}), patch.object(p,"dependency_probe",side_effect=[missing,resolved]):
+                selected,info=p.game_library_env(base/"game",{},base/"isolated")
+                self.assertEqual(info["mode"],"portable-shaders")
+                self.assertEqual(selected["LD_LIBRARY_PATH"],str(base/"isolated"))
+                self.assertTrue((base/"isolated/libSPIRV.so.16").is_symlink())
+                self.assertFalse(p.SHADER_SONAME.fullmatch("libLLVM.so.23"))
+    def test_radv_only_on_amd_and_respects_override(self):
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d); drm=base/"drm"; node=drm/"renderD128/device"; node.mkdir(parents=True)
+            (node/"vendor").write_text("0x1002")
+            icd=base/"icd"; icd.mkdir()
+            manifest=icd/"radeon_icd.x86_64.json"; manifest.touch()
+            with patch.dict(os.environ,{"SKYFORGED_PAYLOAD":"test","CONDA_PREFIX":d}):
+                env,info=p.prefer_host_radv({},drm,icd)
+                self.assertEqual(info["mode"],"host-radv")
+                self.assertEqual(env["VK_DRIVER_FILES"],str(manifest))
+                env,info=p.prefer_host_radv({"VK_DRIVER_FILES":"/custom.json"},drm,icd)
+                self.assertEqual(info["mode"],"explicit-override")
+                (node/"vendor").write_text("0x8086")
+                env,info=p.prefer_host_radv({},drm,icd)
+                self.assertEqual(info["mode"],"no-amd-render-node")
+                self.assertNotIn("VK_DRIVER_FILES",env)

@@ -1,5 +1,5 @@
 {
-  "version": "0.0.36",
+  "version": "0.0.37",
   "impact": "launcher",
-  "notes": "Add real-SPURS native crash capture mode retaining quiet optimized task pool and sampled frame readback. Attach debugger at guest entry instead of waiting for a stall. No runtime rebuild required. Diagnose SIGSEGV; not a crash fix."
+  "notes": "Prefer isolated shader SONAMEs instead of entire portable lib path; select installed RADV ICD on AMD portable hosts with no explicit override. Log Vulkan loader errors and ICD choice. No recompilation required. Hardware acceleration and SIGSEGV fix require device verification."
 }
