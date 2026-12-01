@@ -157,7 +157,7 @@ class BuildMonitor:
             total=int(next(l for l in Path("/proc/meminfo").read_text().splitlines() if l.startswith("MemTotal:")).split()[1])//1024
         except (OSError,ValueError,StopIteration,IndexError): pass
         with self.lock:
-            data=dict(result=self.result,stage=self.stage_name,stage_seconds=round(now-self.stage_start,1),
+            data=dict(result=self.result,started_monotonic=self.start,stage=self.stage_name,stage_seconds=round(now-self.stage_start,1),
                 elapsed=round(now-self.start,1),phases=list(self.phases),requested_jobs=self.jobs,
                 active=active,queued=sum(r["state"]=="queued" and alive(r["pid"]) for r in rows),
                 completed=sum(r["state"]=="completed" and r["mode"]=="compile" for r in rows),
