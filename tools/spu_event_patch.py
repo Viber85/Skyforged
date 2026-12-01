@@ -222,7 +222,7 @@ def write_if_changed(path, content):
     os.replace(tmp, path)
 
 
-def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=False):
+def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=False, policy_trace=False):
     # Compute every replacement before changing the local port.
     from spu_lifecycle_patch import transform as lifecycle_transform
     replacements = {p: transform(p, (upstream/p).read_text()) for p in FILES}
@@ -236,6 +236,9 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         if mp.MAIN_SOURCE not in replacements:
             raise ValueError("Reference memory accounting requires gameplay overlay")
         replacements[mp.MAIN_SOURCE] = mp.transform_memory(replacements[mp.MAIN_SOURCE])
+    if policy_trace:
+        import policy_trace_patch as pt
+        replacements[pt.SOURCE] = pt.transform((upstream/pt.SOURCE).read_text())
     root = port / "skyforged_event_overlay"
     for p, content in replacements.items():
         write_if_changed(root/p, content)
@@ -252,6 +255,8 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
             'set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/skyforged_event_overlay/'+p+
             '" TARGET_DIRECTORY ps3recomp_runtime APPEND PROPERTY INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/'+parent+'")',
         ])
+    if policy_trace:
+        cmake.append('set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/skyforged_event_overlay/runtime/spu/spu_interp.c" TARGET_DIRECTORY ps3recomp_runtime APPEND PROPERTY COMPILE_OPTIONS "-O2")')
     cmake += ['set_property(TARGET ps3recomp_runtime PROPERTY SOURCES "${_sky_sources}")',
               'message(STATUS "Skyforged: managed SPU event overlay enabled")']
     write_if_changed(port/"skyforged_event_overlay.cmake", "\n".join(cmake)+"\n")
@@ -262,4 +267,4 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         write_if_changed(main, original+include)
     elif include.strip() not in original:
         raise ValueError("Unexpected existing Skyforged CMake overlay marker")
-    return {"profile": "managed-spu-event-v4" if memory_accounting else "managed-spu-event-v3" if gameplay else "managed-spu-event-v2" if lifecycle else "managed-spu-event-v1", "sources": list(replacements), **({"lifecycle": "cooperative-terminate-v1"} if lifecycle else {}), **({"task_dispatch": "explicit-taskset-slot-v1", "memory_diagnostics": True} if gameplay else {})}
+    return {"profile": "managed-spu-event-v5" if policy_trace else "managed-spu-event-v4" if memory_accounting else "managed-spu-event-v3" if gameplay else "managed-spu-event-v2" if lifecycle else "managed-spu-event-v1", "sources": list(replacements), **({"lifecycle": "cooperative-terminate-v1"} if lifecycle else {}), **({"task_dispatch": "explicit-taskset-slot-v1", "memory_diagnostics": True} if gameplay else {})}
