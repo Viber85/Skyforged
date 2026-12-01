@@ -23,6 +23,7 @@ from export_diagnostics import export
 from portable_tools import game_library_env, prefer_host_radv
 from spu_signature_scan import analyze as scan_spu_signatures, load_segments
 from spu_discovery import collect as discover_spu, update_catalog
+from cpu_probe import CPUProbe
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -187,7 +188,9 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False):
+    if performance_test and (mode != 'boot-assets' or variant != 'optimized' or not real_admission or detailed or crash_debug or quiet_stall or dma_source):
+        raise ValueError('Performance test requires Optimized O1, timed boot with assets and real SPURS.')
     if dma_source and (mode != 'boot-assets' or variant != 'optimized' or not real_admission or detailed or crash_debug or quiet_stall):
         raise ValueError('DMA source capture requires Optimized O1, timed boot with assets and real SPURS.')
     if crash_debug and real_admission and mode != "boot-assets":
@@ -261,18 +264,20 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
     env.pop("SKY_POLICY_TRACE",None)
-    if report.get("runtime_patch",{}).get("policy_trace") and mode != "launch-game":
+    if not performance_test and report.get("runtime_patch",{}).get("policy_trace") and mode != "launch-game":
         env["SKY_POLICY_TRACE"]="1"
     env.pop("SKY_SPU_DISCOVERY",None)
     env.pop("SKY_DISCOVERY_EA_RANGES",None)
-    if mode == "boot-assets" and real_admission and report.get("runtime_patch",{}).get("policy_trace") in ("discovery-policy-v4","discovery-policy-v5"):
+    if not performance_test and mode == "boot-assets" and real_admission and report.get("runtime_patch",{}).get("policy_trace") in ("discovery-policy-v4","discovery-policy-v5"):
         env["SKY_SPU_DISCOVERY"]="1"
         env["SKY_DISCOVERY_EA_RANGES"]=",".join(f"{ea:x}:{ea+n:x}" for _,ea,n in load_segments(elf_data)[:64])
     env.pop("SKY_ALLOC_TRACE",None)
-    if report.get("runtime_patch",{}).get("allocator_trace") and mode != "launch-game":
+    if not performance_test and report.get("runtime_patch",{}).get("allocator_trace") and mode != "launch-game":
         env["SKY_ALLOC_TRACE"]="1"
     if quiet_stall or (crash_debug and real_admission and mode == "boot-assets"):
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="300")
+    if performance_test:
+        print("Performance test: SPU discovery, policy and allocator trace disabled; CPU sampling enabled.",flush=True)
     if pad_file is not None:
         pad_file = Path(pad_file).resolve(strict=True)
         if len(os.fsencode(pad_file)) >= 512 or not pad_file.is_file():
@@ -359,6 +364,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 return True
         def expire():
             shutdown("time_limit")
+        cpu_probe = CPUProbe(proc.pid,started) if performance_test else None
         quiet = QuietStall(out, proc, started, debugger, shutdown) if quiet_stall else None
         timer = None
         if mode != "launch-game":
@@ -432,6 +438,9 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             if "[HOTREAD8]" not in line or counts["[HOTREAD8]"] <= 10 or counts["[HOTREAD8]"] % 500 == 0:
                 print(line, end="", flush=True)
         code = proc.wait()
+        cpu_report = cpu_probe.finish() if cpu_probe else None
+        if cpu_report is not None:
+            write_report(out,"cpu_performance.json",cpu_report)
         import signal
         sig = None
         if code < 0:
@@ -455,7 +464,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -464,6 +473,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                    shaders=shaders, input=input_info, frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
+    if cpu_report is not None:
+        summary["cpu_performance"]={"sample_count":cpu_report["sample_count"]}
     # Scan only the verified local ELF after execution; never modify the runtime.
     try:
         _, elf_data = verified_elf(elf)
@@ -509,6 +520,7 @@ def main():
     parser.add_argument("--real-admission", action="store_true")
     parser.add_argument("--quiet-stall", action="store_true")
     parser.add_argument("--dma-source", action="store_true")
+    parser.add_argument("--performance-test", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -521,7 +533,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
