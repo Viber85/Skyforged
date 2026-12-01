@@ -186,6 +186,8 @@ def frame_summary(path):
 
 
 def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False):
+    if crash_debug and real_admission and mode != "boot-assets":
+        raise ValueError("Real-SPURS crash capture requires a timed boot with assets.")
     if quiet_stall and mode != 'boot-assets':
         raise ValueError('Quiet stall capture requires a timed boot with assets.')
     elf, _ = verified_elf(elf)
@@ -215,7 +217,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     print("Runtime libraries: " + json.dumps(library_info), flush=True)
     # Explicitly disable the upstream redirected-stderr verbose default in quiet mode.
     env["PS3_VERBOSE"] = "1" if detailed and mode != "launch-game" else "0"
-    performance = variant == "optimized" and not detailed and not crash_debug
+    # Real-SPURS crash capture retains the same task-pool settings as the quiet-stall test.
+    performance = variant == "optimized" and not detailed and (not crash_debug or real_admission)
     if performance:
         env.setdefault("PS3RECOMP_SPU_TASK_POOL", "1")
         env.setdefault("SKY_TASK_LOG_SAMPLE", "1")
@@ -236,7 +239,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                PS3RECOMP_VK_GUEST_PROGRAMS="1")
     if performance:
         env.pop("PS3_STDIO_UNBUFFERED", None)
-    if crash_debug and mode != "launch-game":
+    if crash_debug and not real_admission and mode != "launch-game":
         env.update(SPU_DMA_REPEAT_LOG="4", LV2_ERRDBG="1")
     if detailed and mode != "launch-game":
         (out/"missing-spu").mkdir()
@@ -252,7 +255,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     env.pop("SKY_ALLOC_TRACE",None)
     if report.get("runtime_patch",{}).get("allocator_trace") and mode != "launch-game":
         env["SKY_ALLOC_TRACE"]="1"
-    if quiet_stall:
+    if quiet_stall or (crash_debug and real_admission and mode == "boot-assets"):
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="300")
     if pad_file is not None:
         pad_file = Path(pad_file).resolve(strict=True)
