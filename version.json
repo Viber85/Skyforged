@@ -1,5 +1,5 @@
 {
-  "version": "0.0.38",
+  "version": "0.0.39",
   "impact": "launcher",
-  "notes": "Read-only SPU signature localization after boot: correlate sampled 16-byte entries to file-backed ELF PT_LOAD addresses, group independent signatures by candidate EA-LS delta, export metadata only. No runtime rebuild or code registration."
+  "notes": "Disambiguate recurring SPU entry signatures by checking adjacent sampled PC instruction words at the same candidate EA-LS translation. Report matches, mismatches and unmapped PCs without registering code. Add offline scanner CLI. No recompilation required."
 }

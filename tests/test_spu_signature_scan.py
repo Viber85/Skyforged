@@ -36,3 +36,22 @@ class SignatureTests(unittest.TestCase):
     def test_rejects_bad_elf(self):
         with self.assertRaises(ValueError):
             analyze(b"invalid",[])
+
+    def test_pc_words_disambiguate_repeated_entries(self):
+        data=elf(); sig=bytes(range(16))
+        data[288:304]=sig; data[544:560]=sig
+        data[320:324]=bytes.fromhex("12345678")
+        data[324:328]=bytes.fromhex("abcdef01")
+        lines=[]
+        for pc,word in [(0x4040,"12345678"),(0x4044,"abcdef01")]:
+            lines.extend([f"[sky-policy] image=4 pc={pc:#x} word={word} entry=0x4020",
+                          origin(0x4020,sig).replace("pc=0x44 ",f"pc={pc:#x} ")])
+        report=analyze(bytes(data),lines)
+        result=report["pc_correlations"][0]
+        self.assertEqual(result["consistent_count"],1)
+        self.assertEqual(result["consistent"][0]["entry_ea"],"0x10020")
+        self.assertEqual(len(result["consistent"][0]["matched_pcs"]),2)
+    def test_nonadjacent_policy_not_paired(self):
+        data=elf(); sig=bytes(range(16)); data[288:304]=sig
+        lines=["[sky-policy] image=4 pc=0x44 word=12345678 entry=0x4020","other log",origin(0x4020,sig)]
+        self.assertEqual(analyze(bytes(data),lines)["pc_correlations"],[])
