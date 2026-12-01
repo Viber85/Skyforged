@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import shutil
+from portable_tools import find_tool
 import subprocess
 import sys
 import time
@@ -142,7 +143,7 @@ def hash_file(path, digest):
 
 def compile_ppu(run, upstream, first_only):
     check_upstream(upstream)
-    compiler = shutil.which("clang++") or shutil.which("g++")
+    compiler = find_tool("clang++") or find_tool("g++")
     if not compiler:
         raise RuntimeError("No clang++ or g++ on PATH. Use a development environment with a C++ compiler (e.g. Fedora Distrobox). No system packages were installed.")
     version = subprocess.check_output([compiler, "--version"], text=True)

@@ -83,7 +83,11 @@ class Window(QMainWindow):
     def start(self,a):
         if a=="update-install" and QMessageBox.question(self,"Update","Install the checked update and restart?")!=QMessageBox.Yes:return
         if a in ("update-install","update-check","open"): self.post(a);return
-        self.post(a,**{k:(w.text() if isinstance(w,QLineEdit) else w.currentData()) for k,w in self.fields.items()})
+        values={k:(w.text() if isinstance(w,QLineEdit) else w.currentData()) for k,w in self.fields.items()}
+        if a in ("launch-game","boot-empty") and values.get("detailed")=="quiet-stall":
+            values["detailed"]="spurs"
+            QMessageBox.information(self,"Skyforged","Timed stall capture requires Boot test with assets. Using real SPURS without timed capture for this run.")
+        self.post(a,**values)
     def refresh(self):
         try:s=self.request("state")
         except Exception:return

@@ -4,6 +4,7 @@ import os
 import re
 import shlex
 import shutil
+from portable_tools import find_tool
 import subprocess
 import threading
 from pathlib import Path
@@ -28,7 +29,7 @@ def probe(run, mode, driver):
             print(line, flush=True)
         try:
             progress(0, 7, "Compile standalone graphics probe")
-            compiler = shutil.which("clang++") or shutil.which("g++")
+            compiler = find_tool("clang++") or find_tool("g++")
             pkg = shutil.which("pkg-config")
             if not compiler or not pkg:
                 raise RuntimeError("C++ compiler and pkg-config required inside Distrobox.")

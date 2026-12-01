@@ -6,6 +6,7 @@ import spu_event_patch
 import allocator_trace
 import memory_accounting_patch
 import fast_build
+from portable_tools import runtime_tools
 import policy_trace_patch
 import roaming_spu
 import spu_image2_entry
@@ -54,10 +55,9 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
     backup_status = run / ("optimized_pre_hot_entries_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
+    # A missing tool must not overwrite the last linked runtime's status.
+    cmake, cc, cxx = runtime_tools()
     try:
-        cmake, cc, cxx = (shutil.which(x) for x in ("cmake", "clang", "clang++"))
-        if not (cmake and cc and cxx):
-            raise RuntimeError("Requires cmake, clang and clang++ on PATH. SPU musttail requires Clang. No host packages changed.")
         if optimized and build:
             monitor=BuildMonitor(run,jobs)
         port = run / ("runtime_port_optimized" if optimized else "runtime_port_policy" if policy else "runtime_port")

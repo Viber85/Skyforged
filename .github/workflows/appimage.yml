@@ -21,7 +21,7 @@ jobs:
           create-args: >-
             -c conda-forge
             python=3.12 pyside6 pip conda-pack cmake ninja make
-            clang clangxx_linux-64 lld gxx_linux-64 pkg-config
+            clang clangxx clangxx_linux-64 lld gxx_linux-64 pkg-config
             sdl2 libvulkan-headers libvulkan-loader glslang spirv-tools
             git gh gdb ccache
           cache-environment: true
@@ -31,9 +31,8 @@ jobs:
           python -m compileall -q tools tests
           python -m unittest discover -s tests
           QT_QPA_PLATFORM=offscreen python -c "from PySide6.QtWidgets import QApplication; a=QApplication([]); import sys; sys.path.insert(0,'tools'); import desktop"
-          clang --version
-          pkg-config --cflags --libs sdl2 vulkan
-          clang++ -std=c++17 tools/graphics_probe.cpp -o /tmp/graphics-probe $(pkg-config --cflags --libs sdl2 vulkan)
+          SKYFORGED_PAYLOAD=ci python -c "import sys; sys.path.insert(0,'tools'); from portable_tools import runtime_tools; runtime_tools()"
+          "$CONDA_PREFIX/bin/pkg-config" --cflags --libs sdl2 vulkan
       - name: Assemble portable payload
         shell: bash -el {0}
         run: |
@@ -45,6 +44,18 @@ jobs:
           chmod +x AppDir/AppRun AppDir/portable-start.sh
           conda-pack -p "$CONDA_PREFIX" -o AppDir/toolchain.tar.gz
           sha256sum AppDir/toolchain.tar.gz | cut -d' ' -f1 > AppDir/toolchain-id.txt
+          # Test the relocated archive, not the activated CI environment or host compilers.
+          prefix="$RUNNER_TEMP/skyforged-relocated"
+          mkdir -p "$prefix"
+          tar -xzf AppDir/toolchain.tar.gz -C "$prefix"
+          "$prefix/bin/python" "$prefix/bin/conda-unpack"
+          export SKYFORGED_PAYLOAD=ci CONDA_PREFIX="$prefix"
+          export PATH="$prefix/bin:/usr/bin:/bin"
+          export CMAKE_PREFIX_PATH="$prefix" PKG_CONFIG_PATH="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
+          export CPATH="$prefix/include" LIBRARY_PATH="$prefix/lib"
+          unset CC CXX CFLAGS CXXFLAGS CPPFLAGS LDFLAGS LD_LIBRARY_PATH
+          "$prefix/bin/python" -c "import sys,subprocess; sys.path.insert(0,'tools'); from portable_tools import runtime_tools,find_tool; cmake,cc,cxx=runtime_tools(); flags=subprocess.check_output([find_tool('pkg-config'),'--cflags','--libs','sdl2','vulkan'],text=True).split(); subprocess.run([cxx,'-std=c++17','tools/graphics_probe.cpp','-o','/tmp/skyforged-relocated-probe',*flags],check=True)"
+          QT_QPA_PLATFORM=offscreen "$prefix/bin/python" -c "from PySide6.QtWidgets import QApplication; a=QApplication([])"
           printf '[Desktop Entry]\nType=Application\nName=Skyforged Dev\nExec=Skyforged\nIcon=skyforged\nCategories=Development;\nTerminal=false\n' > AppDir/skyforged.desktop
           printf '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" rx="22" fill="#191e26"/><path d="M88 30H43L30 49l13 15h35l9 15-10 15H31" fill="none" stroke="#e1c49b" stroke-width="10"/></svg>' > AppDir/skyforged.svg
           ln -s skyforged.svg AppDir/.DirIcon
