@@ -52,7 +52,7 @@ def prepare(upstream,port,elf):
         raw=data[off:off+size]
         if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
             raise ValueError("Unexpected roaming SPU bytes at "+hex(ea))
-        manifest["regions"].append(dict(image=image,source_ea=hex(ea),load_lsa=hex(BASE),size=size,sha256=digest))
+        manifest["regions"].append(dict(image=image,source_ea=hex(ea),load_lsa=hex(BASE),size=size,sha256=digest,code_end_exclusive=hex(CODE_END.get(image,BASE+size))))
     # Reuse exact generated files from a previous successful generation.
     marker=target/"manifest.json"
     files=["registry.c"]+[f"image{i}/{n}" for i,*_ in REGIONS for n in ("spu_recomp.c","spu_recomp.h","lift_report.json")]
@@ -126,7 +126,7 @@ def prepare(upstream,port,elf):
                 calls += [f"    spu_begin_image({image});",
                           f"    {prefix}spu_recomp_register();",
                           f"    int ok{image} = spu_overlay_register_verified_region(0x{ea:X}u,0x4000u,0x{CODE_END.get(image,BASE+size)-BASE:X}u,{image},seg{image},{len(segments)});",
-                          f'    fprintf(stderr,"[sky-roaming] image={image} source=0x{ea:X} span=0x{size:X} verified_bytes={verified} registered=%d\\n",ok{image});']
+                          f'    fprintf(stderr,"[sky-roaming] image={image} source=0x{ea:X} span=0x{CODE_END.get(image,BASE+size)-BASE:X} verified_bytes={verified} registered=%d\\n",ok{image});']
             registry+=["__attribute__((constructor)) static void register_roaming(void) {",
                        '    if (getenv("SKY_ROAMING_OFF")) return;']+calls+["    spu_begin_image(0);","}"]
             (staged/"registry.c").write_text("\n".join(registry)+"\n")
