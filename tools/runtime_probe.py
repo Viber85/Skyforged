@@ -85,7 +85,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
                 report["runtime_patch"]["image2_entry"]=spu_image2_entry.prepare(upstream,port,spu,elf)
                 print("SPU image 2: "+json.dumps(report["runtime_patch"]["image2_entry"]),flush=True)
                 fast_build.prepare(port)
-                report["build_plan"] = fast_build.choose(jobs)
+                report["build_plan"] = {"requested":jobs,"queued_worker_limit":fast_build.worker_limit(jobs),
+                    "heavy_job_limit":4,"admission":"per-file-memory-gate","initial_available_mib":fast_build.choose(jobs)["available_mib"]}
                 report["linker"] = fast_build.linker(cxx)
                 print("Adaptive build: " + json.dumps(report["build_plan"]) + "; linker=" + report["linker"], flush=True)
         total = (4 if optimized else 2) if build else (2 if optimized else 1)
@@ -122,7 +123,6 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
                 progress(2+offset,total,"SDK runtime compiled; checking PPU/SPU and linking")
                 # Re-evaluate free RAM before entering the heavy generated target.
                 final_plan=fast_build.choose(jobs)
-                report["build_plan"]["final_ppu_jobs"]=final_plan["ppu_jobs"]
                 report["build_plan"]["final_available_mib"]=final_plan["available_mib"]
                 parallel=fast_build.worker_limit(jobs)
                 report["build_plan"]["admission_limit"]=parallel
