@@ -1,5 +1,5 @@
 {
-  "version": "0.0.34",
+  "version": "0.0.35",
   "impact": "launcher",
-  "notes": "Fix portable runtime shared-library lookup (libSPIRV.so.16): dependency probe with original environment, retry with extracted toolchain libraries for game subprocess only if all dependencies resolve. Boot log records both probes. No rebuild or PPU lift required."
+  "notes": "Fix Qt build monitor methods shadowing QWidget.metric/render; wait for update task to finish before restart, retain startup error log, exercise widget paint in offscreen CI. No native runtime rebuild required."
 }

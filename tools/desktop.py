@@ -110,7 +110,7 @@ class Window(QMainWindow):
         self.head.setText("SKYFORGED DEV  /  "+str(u.get("installed","")))
         mem=s.get("memory",{}); live=s.get("build_live",{})
         self.summary.setText(f"Toolchain: {'Ready' if s.get('ready') else 'Setup needed'}\nAvailable RAM: {mem.get('available_mib','—')} MiB / {mem.get('total_mib','—')} MiB\nCompleted lift results: {len(runs)}")
-        self.build_panel.render(s)
+        self.build_panel.update_state(s)
         self.stack.setVisible(not (busy and s.get("action")=="optimized-build"))
         self.update.setText(str(u.get("status",""))+"\n"+str(u.get("notes","")))
         self.padinfo.setText("Virtual pad ready" if s.get("pad_ready") else "Launch game or boot test first")
@@ -123,8 +123,10 @@ class Window(QMainWindow):
         if log!=self.last_log:
             self.log.setPlainText(log); self.log.verticalScrollBar().setValue(self.log.verticalScrollBar().maximum()); self.last_log=log
         self.detail.setPlainText(str(s.get("stage_log",""))+"\n"+json.dumps(s.get("controller_live",{}),indent=2))
-        if u.get("restart"):
-            self.timer.stop(); self.post("update-restart"); self.closing=True; self.close()
+        if u.get("restart") and not busy:
+            # Close only after the backend has accepted restart.
+            if self.post("update-restart") is not None:
+                self.timer.stop(); self.closing=True; self.close()
     def closeEvent(self,event):
         if self.state.get("busy"):
             QMessageBox.information(self,"Skyforged","Cancel or finish the running task before closing."); event.ignore(); return

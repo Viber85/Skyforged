@@ -21,9 +21,9 @@ class BuildPanel(QWidget):
         self.elapsed=QLabel("00:00"); heading.addWidget(self.elapsed)
         self.stage=QLabel(); self.stage.setWordWrap(True); layout.addWidget(self.stage)
         grid=QGridLayout(); layout.addLayout(grid)
-        self.cpu,self.cpu_bar=self.metric(grid,0,0,"CPU load")
-        self.ram,self.ram_bar=self.metric(grid,0,1,"Available RAM")
-        self.jobs,self.jobs_bar=self.metric(grid,1,0,"Compiler workers")
+        self.cpu,self.cpu_bar=self.make_metric(grid,0,0,"CPU load")
+        self.ram,self.ram_bar=self.make_metric(grid,0,1,"Available RAM")
+        self.jobs,self.jobs_bar=self.make_metric(grid,1,0,"Compiler workers")
         self.count=QLabel(); self.count.setWordWrap(True); grid.addWidget(self.count,1,1)
         self.queue=QLabel(); self.queue.setWordWrap(True); layout.addWidget(self.queue)
         self.table=QTableWidget(0,3)
@@ -38,13 +38,13 @@ class BuildPanel(QWidget):
         layout.addWidget(self.table)
         self.phases=QLabel(); self.phases.setWordWrap(True); layout.addWidget(self.phases)
         self.hide()
-    def metric(self,grid,row,col,name):
+    def make_metric(self,grid,row,col,name):
         box=QVBoxLayout(); title=QLabel(name); title.setStyleSheet("color:#a5afbd")
         value=QLabel("—"); value.setStyleSheet("font-size:16px;font-weight:600")
         bar=QProgressBar(); bar.setRange(0,100); bar.setTextVisible(False); bar.setFixedHeight(7)
         box.addWidget(title); box.addWidget(value); box.addWidget(bar); grid.addLayout(box,row,col)
         return value,bar
-    def render(self,state):
+    def update_state(self,state):
         is_build=state.get("action")=="optimized-build"
         self.setVisible(is_build)
         if not is_build:return

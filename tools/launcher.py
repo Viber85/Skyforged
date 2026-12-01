@@ -554,8 +554,16 @@ def main():
         print('Skyforged: ' + url, flush=True)
         threading.Thread(target=check_update, daemon=True).start()
         if args.desktop:
-            from desktop import run_desktop
-            run_desktop(server, url, TOKEN)
+            try:
+                from desktop import run_desktop
+                run_desktop(server, url, TOKEN)
+            except Exception:
+                import traceback
+                LOCAL.mkdir(exist_ok=True)
+                with (LOCAL / 'desktop-startup-error.log').open('w', encoding='utf-8') as log:
+                    traceback.print_exc(file=log)
+                traceback.print_exc()
+                raise
         elif not args.no_browser:
             webbrowser.open(url)
         try:
