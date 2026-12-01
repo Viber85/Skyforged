@@ -1,5 +1,5 @@
 {
-  "version": "0.0.21",
+  "version": "0.0.22",
   "impact": "runtime",
-  "notes": "Adaptive staged build (up to 8 SDK jobs / 4 PPU jobs subject to available RAM), optional LLD, optimized SPU interpreter with bounded policy samples, and up to 30s grace for continuing task activity. 0.0.20 memory fixes retained. Incremental runtime build required; no fresh lift."
+  "notes": "Locally recompile two verified streamed SPU regions from selected HS 01.10 ELF. Byte-checked overlay residency and bounded dispatch diagnostics. Retain O1/LLD adaptive build and previous 0.0.21 binary. Incremental runtime build required; no fresh PPU lift."
 }
