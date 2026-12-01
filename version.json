@@ -1,5 +1,5 @@
 {
-  "version": "0.0.42",
+  "version": "0.0.43",
   "impact": "runtime",
-  "notes": "Expand verified Image 7 from cumulative local DMA and signature evidence, include new observed entries and uncovered sampled PCs, require full sampled coverage and no unsupported instructions. Preserve 0.0.41 binary. Incremental optimized build required; no PPU relift."
+  "notes": "SPU Discovery phase 1: bounded entry and PC signatures, distinct DMA GET ranges, local persistent candidate catalog, SPU Discovery tab with 300 s capture. Existing verified image 7 build path retained; arbitrary candidate batch lifting not enabled. Incremental optimized build required; no new PPU lift."
 }

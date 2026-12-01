@@ -25,7 +25,7 @@ class Window(QMainWindow):
         self.status=QLabel("Starting…"); right.addWidget(self.status)
         self.stack=QStackedWidget(); right.addWidget(self.stack,1)
         self.pages={}
-        for name in ("Overview","Game files","Recompiler","Runtime","Controllers","Diagnostics","Settings"):
+        for name in ("Overview","Game files","Recompiler","Runtime","Controllers","SPU Discovery","Diagnostics","Settings"):
             nav.addItem(name); page=QWidget(); form=QVBoxLayout(page); form.setAlignment(Qt.AlignTop)
             scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setWidget(page)
             self.stack.addWidget(scroll); self.pages[name]=form
@@ -42,7 +42,7 @@ class Window(QMainWindow):
         self.button(p,"Setup / repair tools","setup"); self.combo(p,"jobs","Compiler jobs",[(str(i),i) for i in (1,2,4,8,12)],2)
         for label,action in (("Run PPU & SPU analysis","probe"),("Generate PPU code","lift"),("Generate fixed PPU","lift-fixed"),("Validate PPU","validate"),("Recompile embedded SPU","spu"),("Compile first PPU chunk","compile-first"),("Compile all PPU chunks","compile-all"),("Generate SPU policy candidate","policy-generate"),("Build scaffold","build")): self.button(p,label,action)
         p=self.pages["Runtime"]; self.combo(p,"run","Previous completed lift",[],"")
-        self.combo(p,"variant","Runtime",[(label,key) for key,label in (("optimized","Optimized O1"),("baseline","Baseline"),("policy","Policy O0"),("optimized-pre-image7-expansion","Previous 0.0.41 runtime"),("optimized-pre-dma-module","Previous 0.0.40 runtime"),("optimized-pre-hot-entries","Previous 0.0.28"),("optimized-pre-origin","Previous 0.0.27"),("optimized-pre-performance","Previous 0.0.25"),("optimized-pre-image2-v2","Previous 0.0.24"),("optimized-pre-boundary","Previous 0.0.23"),("optimized-pre-image2","Previous 0.0.22"),("optimized-pre-roaming","Previous 0.0.21"),("optimized-pre-policy","Previous 0.0.20"),("optimized-pre-memory","Pre-memory"),("optimized-pre-allocator","Pre-allocator"),("optimized-lifecycle","Pre-gameplay"),("optimized-previous","Previous 0.0.15"))],"optimized")
+        self.combo(p,"variant","Runtime",[(label,key) for key,label in (("optimized","Optimized O1"),("baseline","Baseline"),("policy","Policy O0"),("optimized-pre-discovery","Pre-discovery runtime"),("optimized-pre-image7-expansion","Previous 0.0.41 runtime"),("optimized-pre-dma-module","Previous 0.0.40 runtime"),("optimized-pre-hot-entries","Previous 0.0.28"),("optimized-pre-origin","Previous 0.0.27"),("optimized-pre-performance","Previous 0.0.25"),("optimized-pre-image2-v2","Previous 0.0.24"),("optimized-pre-boundary","Previous 0.0.23"),("optimized-pre-image2","Previous 0.0.22"),("optimized-pre-roaming","Previous 0.0.21"),("optimized-pre-policy","Previous 0.0.20"),("optimized-pre-memory","Pre-memory"),("optimized-pre-allocator","Pre-allocator"),("optimized-lifecycle","Pre-gameplay"),("optimized-previous","Previous 0.0.15"))],"optimized")
         self.combo(p,"seconds","Boot duration",[(str(i)+" s",i) for i in (30,60,120,180,300)],180)
         self.combo(p,"driver","Video driver",[(i,i) for i in ("x11","wayland","auto")],"x11")
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
@@ -51,6 +51,9 @@ class Window(QMainWindow):
         p=self.pages["Controllers"]; self.button(p,"Detect & test controller","controller-test"); self.button(p,"Test vibration","controller-rumble"); self.padinfo=QLabel(); p.addWidget(self.padinfo); grid=QGridLayout(); p.addLayout(grid); self.pads=[]
         for i,k in enumerate(("up","down","left","right","cross","circle","square","triangle","start","select","l1","r1","l2","r2","l3","r3")):
             btn=QPushButton(k.title()); btn.clicked.connect(lambda checked=False,k=k:self.post("pad-press",button=k)); grid.addWidget(btn,i//4,i%4); self.pads.append(btn)
+        p=self.pages["SPU Discovery"]; self.discovery_summary=QLabel("No discovery test yet"); self.discovery_summary.setWordWrap(True); p.addWidget(self.discovery_summary)
+        self.button(p,"Run discovery test (300 s)","discovery-test"); self.button(p,"Build optimized runtime (O1)","optimized-build")
+        self.discovery_rows=QPlainTextEdit(); self.discovery_rows.setReadOnly(True); p.addWidget(self.discovery_rows)
         p=self.pages["Diagnostics"]; self.button(p,"Export diagnostics","export"); self.button(p,"Test SDL window","graphics-sdl"); self.button(p,"Test Vulkan output","graphics-vulkan"); self.button(p,"Open results","open"); self.detail=QPlainTextEdit(); self.detail.setReadOnly(True); p.addWidget(self.detail)
         p=self.pages["Settings"]; self.update=QLabel(); self.update.setWordWrap(True); p.addWidget(self.update)
         self.button(p,"Check for updates","update-check"); self.install=self.button(p,"Download, install & restart","update-install")
@@ -89,6 +92,8 @@ class Window(QMainWindow):
         if a in ("launch-game","boot-empty") and values.get("detailed") in ("quiet-stall","crash-spurs","dma-source"):
             values["detailed"]="spurs"
             QMessageBox.information(self,"Skyforged","Timed diagnostic capture requires Boot test with assets. Using real SPURS without timed capture for this run.")
+        if a=="discovery-test":
+            a="boot-assets"; values.update(variant="optimized",seconds=300,detailed="spurs")
         self.post(a,**values)
     def refresh(self):
         try:s=self.request("state")
@@ -110,6 +115,12 @@ class Window(QMainWindow):
         self.head.setText("SKYFORGED DEV  /  "+str(u.get("installed","")))
         mem=s.get("memory",{}); live=s.get("build_live",{})
         self.summary.setText(f"Toolchain: {'Ready' if s.get('ready') else 'Setup needed'}\nAvailable RAM: {mem.get('available_mib','—')} MiB / {mem.get('total_mib','—')} MiB\nCompleted lift results: {len(runs)}")
+        discovery=s.get("spu_discovery",{})
+        self.discovery_summary.setText(f"Observed entries: {discovery.get('entry_count',0)}  |  Unique DMA candidates: {discovery.get('unique_candidates',0)}\nLast capture: {discovery.get('latest_sample_count',0)} samples, {discovery.get('latest_dma_ranges',0)} file-backed DMA ranges.\nCandidates require validation before native generation.")
+        rows=[f"Image {r.get('image')} · {r.get('entry')} · {r.get('matched_pcs',0)}/{r.get('sampled_pcs',0)} PC matches · {r.get('status')}" for r in discovery.get("entries",[])]
+        lifts=[f"Image {r.get('image')}: {r.get('verified_bytes',0)} verified bytes, {r.get('covered_sampled_pcs',0)}/{r.get('sampled_pcs',0)} sampled PCs" for r in s.get("spu_discovery_lift",[])]
+        display="CURRENT LIFT\n"+"\n".join(lifts)+"\n\nDISCOVERY CANDIDATES\n"+"\n".join(rows)
+        if display!=self.discovery_rows.toPlainText(): self.discovery_rows.setPlainText(display)
         self.build_panel.update_state(s)
         self.stack.setVisible(not (busy and s.get("action")=="optimized-build"))
         self.update.setText(str(u.get("status",""))+"\n"+str(u.get("notes","")))

@@ -2,8 +2,12 @@
 from spu_event_patch import once
 
 SOURCE = "runtime/spu/spu_interp.c"
-PROFILE = "sampled-policy-interpreter-v3"
+PROFILE = "discovery-policy-v4"
+DISCOVERY_HELPER = "/* Discovery is opt-in. Bounded TLS deduplication, one atomic line per new\n * (entry, PC, code signature), no per-instruction logging. */\n#include <string.h>\nstatic void sky_discovery_sample(const spu_context* ctx, uint32_t entry, uint32_t pc) {\n    typedef struct { uint32_t entry, pc; int image, used; uint8_t bytes[32]; } sky_seen;\n    static _Thread_local sky_seen seen[512];\n    static unsigned records;\n    if (__atomic_load_n(&records, __ATOMIC_RELAXED) >= 4096u) return;\n    if (entry > 0x3fff0u || pc > 0x3fff0u) return;\n    uint8_t sig[32];\n    memcpy(sig,ctx->ls+entry,16);\n    memcpy(sig+16,ctx->ls+pc,16);\n    unsigned h=(entry*2654435761u)^(pc*2246822519u)^(unsigned)ctx->image_id;\n    for (unsigned i=0;i<32;++i) h=(h^sig[i])*16777619u;\n    for (unsigned probe=0;probe<512;++probe) {\n        sky_seen* s=&seen[(h+probe)&511u];\n        if (s->used) {\n            if (s->entry==entry && s->pc==pc && s->image==ctx->image_id && !memcmp(s->bytes,sig,32)) return;\n            continue;\n        }\n        s->used=1; s->entry=entry; s->pc=pc; s->image=ctx->image_id;\n        memcpy(s->bytes,sig,32);\n        if (__atomic_fetch_add(&records,1,__ATOMIC_RELAXED)>=4096u) return;\n        char a[33],b[33];\n        static const char hex[]=\"0123456789ABCDEF\";\n        for (unsigned i=0;i<16;++i) {\n            a[2*i]=hex[sig[i]>>4]; a[2*i+1]=hex[sig[i]&15u];\n            b[2*i]=hex[sig[i+16]>>4]; b[2*i+1]=hex[sig[i+16]&15u];\n        }\n        a[32]=b[32]=0;\n        fprintf(stderr,\"[sky-discovery] img=%d entry=%05X pc=%05X entry_sig=%s pc_sig=%s\\n\",\n                ctx->image_id,entry,pc,a,b);\n        return;\n    }\n}\n"
+
 def transform(src):
+    anchor = "uint32_t spu_interp_run_until(spu_context* ctx, uint32_t start_lsa, uint32_t stop_lsa) {"
+    src=once(src,anchor,DISCOVERY_HELPER+"\n"+anchor)
     src=once(src,
         "    uint64_t steps = 0;\n",
         """    uint64_t steps = 0;
@@ -15,9 +19,13 @@ def transform(src):
     static _Thread_local unsigned sky_reports = 0;
     if (sky_enabled < 0) sky_enabled = getenv("SKY_POLICY_TRACE") != NULL;
     const int sky_sample = sky_enabled && ctx->image_id == 4;
+    static _Thread_local int sky_discovery_enabled = -1;
+    if (sky_discovery_enabled < 0) sky_discovery_enabled = getenv("SKY_SPU_DISCOVERY") != NULL;
 """)
     src=once(src,"        steps++;\n        if (interp_stats_on()) interp_stats_step(ctx);",
         """        steps++;
+        if (sky_discovery_enabled && (steps == 1 || (steps & 0xFFFFu) == 0))
+            sky_discovery_sample(ctx,start_lsa & 0x3FFFCu,ctx->pc & 0x3FFFCu);
         if (sky_sample && sky_reports < 80 && (++sky_steps & 0x3FFFFu) == 0) {
             struct timespec ts;
             if (timespec_get(&ts, TIME_UTC) == TIME_UTC) {

@@ -198,6 +198,8 @@ def prepare(upstream,port,elf):
 def trace_residency(src):
     """Report a bounded number of actual verified resolver hits and rejects."""
     from spu_event_patch import once
+    anchor="    spu_ovl_dump(ctx, ea, lsa, ls, size);"
+    src=once(src,anchor,anchor+"\n"+"    /* Observe distinct real GET ranges without modifying residency. */\n    {\n        static _Thread_local int enabled=-1;\n        typedef struct { uint32_t ea,lsa,size; int image,used; } sky_dma_record;\n        static _Thread_local sky_dma_record seen[512];\n        static unsigned records;\n        if (enabled<0) enabled=getenv(\"SKY_SPU_DISCOVERY\") != NULL;\n        if (enabled && size>=128 && lsa>=0x1000u &&\n            __atomic_load_n(&records,__ATOMIC_RELAXED)<4096u) {\n            unsigned h=(ea*2654435761u)^(lsa*2246822519u)^size^(unsigned)ctx->image_id;\n            for (unsigned p=0;p<512;++p) {\n                sky_dma_record* s=&seen[(h+p)&511u];\n                if (s->used) {\n                    if (s->ea==ea && s->lsa==lsa && s->size==size && s->image==ctx->image_id) break;\n                    continue;\n                }\n                s->used=1; s->ea=ea; s->lsa=lsa; s->size=size; s->image=ctx->image_id;\n                if (__atomic_fetch_add(&records,1,__ATOMIC_RELAXED)<4096u)\n                    fprintf(stderr,\"[sky-discovery-dma] img=%d ea=%08X ls=%05X size=%u\\n\",ctx->image_id,ea,lsa,size);\n                break;\n            }\n        }\n    }\n")
     src=once(src,
         "        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;",
         """        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;
