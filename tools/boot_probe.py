@@ -186,7 +186,9 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False):
+    if dma_source and (mode != 'boot-assets' or variant != 'optimized' or not real_admission or detailed or crash_debug or quiet_stall):
+        raise ValueError('DMA source capture requires Optimized O1, timed boot with assets and real SPURS.')
     if crash_debug and real_admission and mode != "boot-assets":
         raise ValueError("Real-SPURS crash capture requires a timed boot with assets.")
     if quiet_stall and mode != 'boot-assets':
@@ -220,6 +222,11 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     print("Runtime libraries: " + json.dumps(library_info), flush=True)
     # Explicitly disable the upstream redirected-stderr verbose default in quiet mode.
     env["PS3_VERBOSE"] = "1" if detailed and mode != "launch-game" else "0"
+    # Bounded upstream DMA range trace; only the hottest verified candidate.
+    # This is an observed PC envelope, NOT a proven module boundary.
+    if dma_source:
+        env["SPU_DMA_RANGE"] = "100f41c0-100f670c"
+        print("DMA source capture: " + env["SPU_DMA_RANGE"], flush=True)
     # Real-SPURS crash capture retains the same task-pool settings as the quiet-stall test.
     performance = variant == "optimized" and not detailed and (not crash_debug or real_admission)
     if performance:
@@ -311,6 +318,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     with (out / "boot.log").open("w", encoding="utf-8") as log:
         log.write("[Skyforged] boot_id=" + out.name + " runtime_patch=" + json.dumps(report.get("runtime_patch")) + " spurs_admission=" + ("ready-count" if real_admission else "legacy") + "\n")
         log.write("[Skyforged] runtime_libraries=" + json.dumps(library_info) + "\n")
+        if dma_source:
+            log.write("[Skyforged] DMA source capture range=" + env["SPU_DMA_RANGE"] + "\n")
         log.flush()
         crash = CrashDebugger(out) if crash_debug and mode != "launch-game" else None
         debugger = Debugger(out) if (detailed or quiet_stall) and mode != "launch-game" else None
@@ -486,6 +495,7 @@ def main():
     parser.add_argument("--crash-debug", action="store_true")
     parser.add_argument("--real-admission", action="store_true")
     parser.add_argument("--quiet-stall", action="store_true")
+    parser.add_argument("--dma-source", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -498,7 +508,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 

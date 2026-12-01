@@ -1,5 +1,5 @@
 {
-  "version": "0.0.39",
+  "version": "0.0.40",
   "impact": "launcher",
-  "notes": "Disambiguate recurring SPU entry signatures by checking adjacent sampled PC instruction words at the same candidate EA-LS translation. Report matches, mismatches and unmapped PCs without registering code. Add offline scanner CLI. No recompilation required."
+  "notes": "Opt-in bounded upstream DMA source capture for hot entry 0x49C0 and observed PC envelope 0x100F41C0-0x100F670C. Preserve optimized real SPURS execution. No native recompilation or guessed code registration."
 }

@@ -46,7 +46,7 @@ class Window(QMainWindow):
         self.combo(p,"seconds","Boot duration",[(str(i)+" s",i) for i in (30,60,120,180,300)],180)
         self.combo(p,"driver","Video driver",[(i,i) for i in ("x11","wayland","auto")],"x11")
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
-        self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs")],"quiet-stall")
+        self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("DMA source capture + real SPURS","dma-source")],"quiet-stall")
         for label,action in (("Configure native runtime","runtime-configure"),("Build native runtime","runtime-build"),("Build policy runtime","policy-build"),("Build optimized runtime (O1)","optimized-build"),("Empty boot test","boot-empty"),("Boot test with assets","boot-assets"),("Launch game","launch-game"),("Extract observed SPU workload","extract-workload")): self.button(p,label,action)
         p=self.pages["Controllers"]; self.button(p,"Detect & test controller","controller-test"); self.button(p,"Test vibration","controller-rumble"); self.padinfo=QLabel(); p.addWidget(self.padinfo); grid=QGridLayout(); p.addLayout(grid); self.pads=[]
         for i,k in enumerate(("up","down","left","right","cross","circle","square","triangle","start","select","l1","r1","l2","r2","l3","r3")):
@@ -86,7 +86,7 @@ class Window(QMainWindow):
         if a=="update-install" and QMessageBox.question(self,"Update","Install the checked update and restart?")!=QMessageBox.Yes:return
         if a in ("update-install","update-check","open"): self.post(a);return
         values={k:(w.text() if isinstance(w,QLineEdit) else w.currentData()) for k,w in self.fields.items()}
-        if a in ("launch-game","boot-empty") and values.get("detailed") in ("quiet-stall","crash-spurs"):
+        if a in ("launch-game","boot-empty") and values.get("detailed") in ("quiet-stall","crash-spurs","dma-source"):
             values["detailed"]="spurs"
             QMessageBox.information(self,"Skyforged","Timed diagnostic capture requires Boot test with assets. Using real SPURS without timed capture for this run.")
         self.post(a,**values)
