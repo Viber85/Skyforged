@@ -1,5 +1,5 @@
 {
-  "version": "0.0.37",
+  "version": "0.0.38",
   "impact": "launcher",
-  "notes": "Prefer isolated shader SONAMEs instead of entire portable lib path; select installed RADV ICD on AMD portable hosts with no explicit override. Log Vulkan loader errors and ICD choice. No recompilation required. Hardware acceleration and SIGSEGV fix require device verification."
+  "notes": "Read-only SPU signature localization after boot: correlate sampled 16-byte entries to file-backed ELF PT_LOAD addresses, group independent signatures by candidate EA-LS delta, export metadata only. No runtime rebuild or code registration."
 }

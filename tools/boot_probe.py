@@ -21,6 +21,7 @@ from crash_probe import CrashDebugger
 from quiet_stall import QuietStall
 from export_diagnostics import export
 from portable_tools import game_library_env, prefer_host_radv
+from spu_signature_scan import analyze as scan_spu_signatures
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -448,6 +449,16 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                    shaders=shaders, input=input_info, frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
+    # Scan only the verified local ELF after execution; never modify the runtime.
+    try:
+        _, elf_data = verified_elf(elf)
+        with (out / "boot.log").open(encoding="utf-8", errors="replace") as lines:
+            signature_report = scan_spu_signatures(elf_data, lines)
+        write_report(out, "spu_signature_report.json", signature_report)
+        summary["spu_signature_scan"] = {k: signature_report[k] for k in ("observed_samples", "unique_entry_signatures", "analyzed_entry_signatures", "matched_entry_signatures", "candidate_count")}
+        print("SPU signature scan: " + json.dumps(summary["spu_signature_scan"]), flush=True)
+    except (OSError, ValueError, RuntimeError) as error:
+        print("SPU signature scan unavailable: " + str(error), flush=True)
     write_report(out, "boot_status.json", summary)
     write_report(run, "boot_status.json", summary)
     try:

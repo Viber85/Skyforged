@@ -13,7 +13,7 @@ FIELDS = {
     "controller_status.json": ("result", "initialized", "device_count", "devices", "evdev_devices", "evdev_input_observed", "seconds", "elapsed", "input_observed", "rumble_requested"),
     "sdl_graphics_status.json": GRAPHICS_FIELDS,
     "vulkan_graphics_status.json": GRAPHICS_FIELDS,
-    "boot_status.json": ("mode", "runtime_variant", "spurs_admission", "runtime_patch", "runtime_libraries", "boot_id", "optimization", "diagnostics_mode", "fps_sample_count", "launcher_lines_suppressed", "detailed_diagnostics", "return_code", "exit_signal", "crash_debugger", "quiet_stall", "shutdown_reason", "elapsed_seconds", "timed_out", "forced_kill", "duration_limit", "requested_driver", "actual_window_driver", "window_requested", "swapchain", "headless_fallback", "visible_window_verified", "requested_rsx_engine", "last_rsx_fps", "shaders", "input", "frame", "milestones", "counts", "unknown_rsx", "missing_spu", "spin_functions", "log_truncated", "gameplay_verified"),
+    "boot_status.json": ("mode", "runtime_variant", "spurs_admission", "runtime_patch", "runtime_libraries", "spu_signature_scan", "boot_id", "optimization", "diagnostics_mode", "fps_sample_count", "launcher_lines_suppressed", "detailed_diagnostics", "return_code", "exit_signal", "crash_debugger", "quiet_stall", "shutdown_reason", "elapsed_seconds", "timed_out", "forced_kill", "duration_limit", "requested_driver", "actual_window_driver", "window_requested", "swapchain", "headless_fallback", "visible_window_verified", "requested_rsx_engine", "last_rsx_fps", "shaders", "input", "frame", "milestones", "counts", "unknown_rsx", "missing_spu", "spin_functions", "log_truncated", "gameplay_verified"),
     "policy_status.json": ("result", "address", "fingerprint", "size", "load_base", "entry_candidate", "image_id", "extracted", "file_offset", "raw_sha256", "function_candidates", "covered_bytes", "lifted", "registered_source", "execution_verified"),
     "adaptive_build_status.json": ("configured","linked","variant","optimization","runtime_patch","build_plan","linker","build_monitor","previous_binary_restored","result"),
     "image2_entry_build_status.json": ("configured","linked","variant","optimization","runtime_patch","build_plan","linker","previous_binary_restored","result"),
@@ -59,7 +59,7 @@ def export(run, boot_dir=None):
         # Only known diagnostic files, no game data, SPU binaries or generated source.
         names = ("boot.log","boot_status.json","boot_timeline.json","thread_samples.json",
                  "resource_reads.json","frame_history.json","fps_samples.json",
-                 "stall_report.json","stall_backtrace.txt","session_status.json","boot_tail.txt","crash_report.json","crash_backtrace.txt","quiet_stall_report.json")
+                 "stall_report.json","stall_backtrace.txt","session_status.json","boot_tail.txt","crash_report.json","crash_backtrace.txt","quiet_stall_report.json","spu_signature_report.json")
         bundle = run / "skyforged_latest_boot.zip"
         temp = bundle.with_suffix(".tmp")
         try:
