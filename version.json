@@ -1,5 +1,5 @@
 {
-  "version": "0.0.19",
+  "version": "0.0.20",
   "impact": "runtime",
-  "notes": "Targeted local PPU allocator trace: bounded allocation returns and loop register snapshots. Rebuild only affected generated chunks using existing O1 build. Prior O1 preserved; automatic quiet stall capture and final ZIP unchanged. No guest allocator semantics changed."
+  "notes": "Correct title-specific LV2 memory budget, dynamic memory queries and container create/destroy syscalls using measured BCES00078 reference. Previous O1 preserved. Incremental runtime rebuild required; generated PPU and SPU unchanged."
 }
