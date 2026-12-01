@@ -260,7 +260,7 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
             '" TARGET_DIRECTORY ps3recomp_runtime APPEND PROPERTY INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/'+parent+'")',
         ])
     if policy_trace:
-        cmake.append('set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/skyforged_event_overlay/runtime/spu/spu_interp.c" TARGET_DIRECTORY ps3recomp_runtime APPEND PROPERTY COMPILE_OPTIONS "-O2")')
+        cmake.append('set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/skyforged_event_overlay/runtime/spu/spu_interp.c" TARGET_DIRECTORY ps3recomp_runtime APPEND PROPERTY COMPILE_OPTIONS "-O3")')
     cmake += ['set_property(TARGET ps3recomp_runtime PROPERTY SOURCES "${_sky_sources}")',
               'message(STATUS "Skyforged: managed SPU event overlay enabled")']
     write_if_changed(port/"skyforged_event_overlay.cmake", "\n".join(cmake)+"\n")

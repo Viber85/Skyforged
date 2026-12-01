@@ -2,7 +2,7 @@
 from spu_event_patch import once
 
 SOURCE = "runtime/spu/spu_interp.c"
-PROFILE = "sampled-policy-interpreter-v1"
+PROFILE = "sampled-policy-interpreter-v2"
 def transform(src):
     src=once(src,
         "    uint64_t steps = 0;\n",
@@ -34,11 +34,21 @@ def transform(src):
                         (unsigned long long)(sky_steps-sky_previous),
                         (unsigned long long)(now-sky_last_ms),
                         ctx->gpr[0]._u32[0],ctx->gpr[1]._u32[0],ctx->gpr[3]._u32[0]);
+                    if (sky_reports < 40) {
+                        unsigned ep = start_lsa & 0x3FFFCu;
+                        const uint8_t* eb = ctx->ls + ep;
+                        uint32_t ew = ((uint32_t)eb[0]<<24)|((uint32_t)eb[1]<<16)|((uint32_t)eb[2]<<8)|eb[3];
+                        fprintf(stderr, "[sky-spu-origin] pc=0x%05X entry=0x%05X entry_word=%08X task=%d ovl=%d", pc, ep, ew, ctx->resident_task, ctx->resident_ovl);
+                        for (unsigned slot=0; slot<4; ++slot)
+                            if (ctx->resident_code[slot].image_id)
+                                fprintf(stderr, " slot=%u,img=%d,ea=%08X,ls=%05X,size=%X,verify=%d", slot,ctx->resident_code[slot].image_id,ctx->resident_code[slot].source_ea,ctx->resident_code[slot].lsa,ctx->resident_code[slot].size,ctx->resident_code[slot].verify_state);
+                        fputc(10,stderr);
+                    }
                     sky_reports++;
                     sky_last_ms=now;
                     sky_previous=sky_steps;
                 }
             }
         }
-        if (interp_stats_on()) interp_stats_step(ctx);""".replace("\\\\n","\\n"))
+        if (interp_stats_on()) interp_stats_step(ctx);""")
     return src

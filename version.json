@@ -1,5 +1,5 @@
 {
-  "version": "0.0.27",
+  "version": "0.0.28",
   "impact": "runtime",
-  "notes": "Fix double-escaped newline anchors in SPU task logging overlay. Incremental O1 build; no new PPU lift. Retain 0.0.25 rollback."
+  "notes": "SPU interpreter O3 and bounded resident-code provenance diagnostics to identify hot dynamic code safely. Preserve 0.0.27 runtime. Incremental O1 build; no fresh PPU lift. Controller fallback and native hot-module expansion pending identity verification."
 }
