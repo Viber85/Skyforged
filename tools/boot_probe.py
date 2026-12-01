@@ -188,11 +188,11 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if quiet_stall and mode != 'boot-assets':
         raise ValueError('Quiet stall capture requires a timed boot with assets.')
     elf, _ = verified_elf(elf)
-    report = json.loads((run / ("optimized_pre_policy_trace_status.json" if variant == "optimized-pre-policy" else "optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
+    report = json.loads((run / ("optimized_pre_roaming_status.json" if variant == "optimized-pre-roaming" else "optimized_pre_policy_trace_status.json" if variant == "optimized-pre-policy" else "optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy") else "runtime_build_policy" if variant == "policy" else "runtime_build")
-    binary = build_dir / ("MyGameRecomp.pre-policy-trace" if variant == "optimized-pre-policy" else "MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
+    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming") else "runtime_build_policy" if variant == "policy" else "runtime_build")
+    binary = build_dir / ("MyGameRecomp.pre-roaming" if variant == "optimized-pre-roaming" else "MyGameRecomp.pre-policy-trace" if variant == "optimized-pre-policy" else "MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
@@ -378,7 +378,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 if token in line and label not in seen:
                     seen.add(label)
                     progress(len(seen), len(milestones), label)
-            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed", "[sky-spu] bind", "[sky-spu] receive wait", "[sky-spu] receive reply", "[sky-spu-life] stop requested", "[sky-spu-life] reaped", "[sky-spu-life] terminated", "[sky-spu-life] stop timeout", "[sky-task] dispatch", "[sky-memory]", "[sky-alloc] return", "[sky-alloc] loop", "[sky-policy]", "[dma-repeat]", "identical transfers"):
+            for tag in ("[null-read]", "[null-write]", "[HOTREAD8]", "PM NOT LIFTED", "[fs] open FAIL", "[RSX] unknown method", "[RSX] DRAW_ARRAYS", "[RSX] CLEAR_SURFACE", "vkQueuePresentKHR failed", "vkAcquireNextImageKHR failed", "[sky-spu] bind", "[sky-spu] receive wait", "[sky-spu] receive reply", "[sky-spu-life] stop requested", "[sky-spu-life] reaped", "[sky-spu-life] terminated", "[sky-spu-life] stop timeout", "[sky-task] dispatch", "[sky-memory]", "[sky-alloc] return", "[sky-alloc] loop", "[sky-policy]", "[sky-roaming] verify", "[sky-roaming] resolve", "[sky-roaming] image=", "branched into unlifted LS", "[spu-spin]", "[dma-repeat]", "identical transfers"):
                 if tag in line:
                     counts[tag] += 1
             m = re.search(r"\[RSX\] unknown method (0x[0-9A-Fa-f]+)", line)
@@ -452,7 +452,7 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
-    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy"], default="baseline")
+    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
     parser.add_argument("--crash-debug", action="store_true")
     parser.add_argument("--real-admission", action="store_true")
