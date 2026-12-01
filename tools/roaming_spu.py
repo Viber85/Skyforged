@@ -9,10 +9,13 @@ from pathlib import Path
 from boot_probe import verified_elf
 from spu_event_patch import write_if_changed
 
-PROFILE="verified-roaming-spu-v2"
+PROFILE="verified-roaming-spu-v3"
 BASE=0x4000
 MARK="# Skyforged verified roaming SPU v1"
 ENTRIES={5:0x9518,6:0x5444}
+# Image 6: executable ends at 0x5920; constants and writable workspace follow.
+# Reference 0x57E0 code writes 0x5990/0x59A0 and uses 0x59B0..0x59F0 as data.
+CODE_END={6:0x5920}
 # Reference RPCS3 roaming-code boundaries; actual 0.0.21 PC/word samples
 # independently matched these exact ELF byte ranges at LS 0x4000.
 REGIONS=(
@@ -75,14 +78,15 @@ def prepare(upstream,port,elf):
             calls=[]
             for image,ea,off,size,digest in REGIONS:
                 raw=data[off:off+size]
-                bounds,(_,base,length)=detect_functions(raw,base_override=BASE,raw=True)
-                if base!=BASE or length!=size or not bounds:
+                code=raw[:CODE_END.get(image,BASE+size)-BASE]
+                bounds,(_,base,length)=detect_functions(code,base_override=BASE,raw=True)
+                if base!=BASE or length!=len(code) or not bounds:
                     raise ValueError("Invalid roaming function discovery")
-                if any(not BASE<=a<b<=BASE+size for a,b in bounds):
+                if any(not BASE<=a<b<=BASE+len(code) for a,b in bounds):
                     raise ValueError("Roaming function outside code region")
                 src=temp/f"image{image}.bin"
                 funcs=temp/f"image{image}.json"
-                src.write_bytes(raw)
+                src.write_bytes(code)
                 funcs.write_text(json.dumps([{"start":a,"end":b} for a,b in bounds]))
                 dest=staged/f"image{image}"
                 dest.mkdir()
@@ -92,7 +96,7 @@ def prepare(upstream,port,elf):
                     "--base",hex(BASE),"--functions",str(funcs),"--symbol-prefix",prefix,
                     "--return-entries","--merge-chunks","--report",str(dest/"lift_report.json"),"-o",str(dest)]
                 if image==6:
-                    command.extend(["--extra-funcs",hex(ENTRIES[image])])
+                    command.extend(["--extra-funcs",hex(ENTRIES[image]),"--code-end",hex(CODE_END[image])])
                 subprocess.run(command,check=True)
                 for n in ("spu_recomp.c","spu_recomp.h"):
                     if not (dest/n).is_file(): raise RuntimeError("Missing roaming SPU source")
@@ -105,7 +109,7 @@ def prepare(upstream,port,elf):
                         raise ValueError("Observed image 6 entry was not emitted")
                     print("Warning: observed interpreter entry "+observed+" not emitted; other registered entries may still be used.",flush=True)
                 emitted=json.loads((dest/"lift_report.json").read_text())["functions"]
-                coverage=coverage_segments(emitted,BASE,size)
+                coverage=coverage_segments(emitted,BASE,len(code))
                 # Image 5 already passes full-span checks; retain that policy.
                 segments=coverage if image==6 else [(BASE,BASE+size)]
                 verified=sum(b-a for a,b in segments)
@@ -121,7 +125,7 @@ def prepare(upstream,port,elf):
                     f"{{0x{a:X}u, sizeof bytes{image}_{k}, bytes{image}_{k}}}," for k,(a,b) in enumerate(segments)]+["};"]
                 calls += [f"    spu_begin_image({image});",
                           f"    {prefix}spu_recomp_register();",
-                          f"    int ok{image} = spu_overlay_register_verified_region(0x{ea:X}u,0x4000u,0x{size:X}u,{image},seg{image},{len(segments)});",
+                          f"    int ok{image} = spu_overlay_register_verified_region(0x{ea:X}u,0x4000u,0x{CODE_END.get(image,BASE+size)-BASE:X}u,{image},seg{image},{len(segments)});",
                           f'    fprintf(stderr,"[sky-roaming] image={image} source=0x{ea:X} span=0x{size:X} verified_bytes={verified} registered=%d\\n",ok{image});']
             registry+=["__attribute__((constructor)) static void register_roaming(void) {",
                        '    if (getenv("SKY_ROAMING_OFF")) return;']+calls+["    spu_begin_image(0);","}"]
@@ -151,7 +155,7 @@ def prepare(upstream,port,elf):
     summaries=[]
     for image,ea,off,size,digest in REGIONS:
         emitted=json.loads((target/f"image{image}/lift_report.json").read_text())["functions"]
-        segments=coverage_segments(emitted,BASE,size) if image==6 else [(BASE,BASE+size)]
+        segments=coverage_segments(emitted,BASE,CODE_END[image]-BASE) if image==6 else [(BASE,BASE+size)]
         summaries.append({"image":image,"verified_bytes":sum(b-a for a,b in segments),"segments":[[hex(a),hex(b)] for a,b in segments]})
     return {"profile":PROFILE,"regions":manifest["regions"],"verification":summaries,"cache_reused":cached}
 
