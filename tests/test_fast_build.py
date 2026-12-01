@@ -19,11 +19,13 @@ class FastBuildTests(unittest.TestCase):
         p=fast_build.plan(1,24*1024**3,16)
         self.assertEqual((p["runtime_jobs"],p["ppu_jobs"]),(1,1))
     def test_policy_overlay(self):
-        original="    uint64_t steps = 0;\n        steps++;\n        if (interp_stats_on()) interp_stats_step(ctx);"
+        original="uint32_t spu_interp_run_until(spu_context* ctx, uint32_t start_lsa, uint32_t stop_lsa) {\n    uint64_t steps = 0;\n        steps++;\n        if (interp_stats_on()) interp_stats_step(ctx);"
         updated=policy_trace_patch.transform(original)
         self.assertIn("static _Thread_local uint64_t sky_steps",updated)
         self.assertIn("ctx->image_id == 4",updated)
         self.assertIn("[sky-policy]",updated)
+        self.assertIn("[sky-discovery]",updated)
+        self.assertIn("steps == 1",updated)
         self.assertIn("sky_reports < 80",updated)
         self.assertEqual(updated.count("if (interp_stats_on()) interp_stats_step(ctx);"),1)
         with self.assertRaises(ValueError):

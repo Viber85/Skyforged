@@ -13,12 +13,15 @@ class RoamingTests(unittest.TestCase):
             self.assertEqual(len(bytes.fromhex(digest)),32)
         self.assertEqual({r[0] for r in p.REGIONS},{5,6})
     def test_resolver_patch(self):
-        original=("        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;\n"
+        original=("    spu_ovl_dump(ctx, ea, lsa, ls, size);\n"
+                  "        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;\n"
                   "            if (!canon)\n"
                   "                return (spu_lifted_fn)spu_lookup_memoized(lsa, ctx->resident_code[slot].image_id);")
         updated=p.trace_residency(original)
         self.assertIn("spu_lookup_memoized(lsa, image)",updated)
         self.assertIn("[sky-roaming] verify",updated)
+        self.assertIn("[sky-discovery-dma]",updated)
+        self.assertIn("SKY_DISCOVERY_EA_RANGES",updated)
         self.assertIn("[sky-roaming] resolve",updated)
         self.assertIn("return fn;",updated)
         with self.assertRaises(ValueError):
