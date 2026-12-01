@@ -9,7 +9,7 @@ from pathlib import Path
 from boot_probe import verified_elf
 from spu_event_patch import write_if_changed
 
-PROFILE="verified-roaming-spu-v1"
+PROFILE="verified-roaming-spu-v2"
 BASE=0x4000
 MARK="# Skyforged verified roaming SPU v1"
 ENTRIES={5:0x9518,6:0x5444}
@@ -19,6 +19,27 @@ REGIONS=(
     (5,0x10066D00,0xFC6D00,0xF780,"2571dcb468fd51ed7bde41fb40b0df9e21ec0e9b911dc8d47c54fade2a186314"),
     (6,0x100F7000,0x1057000,0x1A00,"2bbb1b79ee90331b917d88e186808e48e811d899f6a447ab284243e3b4ffbc1c"),
 )
+
+def coverage_segments(functions, base, size, maximum=8):
+    """Cover every reported lifted instruction; merge only gaps if needed.
+
+    The registry has at most eight segments. Non-code gaps can be omitted,
+    but no reported lifted byte may be left out.
+    """
+    if not functions or maximum<1:
+        raise ValueError("Missing lifted instruction coverage")
+    ranges=[]
+    for a,b in sorted(functions):
+        if not (base<=a<b<=base+size and a%4==0 and b%4==0):
+            raise ValueError("Invalid emitted SPU code range")
+        if ranges and a<=ranges[-1][1]:
+            ranges[-1]=(ranges[-1][0],max(ranges[-1][1],b))
+        else:
+            ranges.append((a,b))
+    while len(ranges)>maximum:
+        i=min(range(len(ranges)-1),key=lambda j:ranges[j+1][0]-ranges[j][1])
+        ranges[i:i+2]=[(ranges[i][0],ranges[i+1][1])]
+    return ranges
 
 def prepare(upstream,port,elf):
     _,data=verified_elf(elf)
@@ -31,7 +52,7 @@ def prepare(upstream,port,elf):
         manifest["regions"].append(dict(image=image,source_ea=hex(ea),load_lsa=hex(BASE),size=size,sha256=digest))
     # Reuse exact generated files from a previous successful generation.
     marker=target/"manifest.json"
-    files=["registry.c"]+[f"image{i}/{n}" for i,*_ in REGIONS for n in ("spu_recomp.c","spu_recomp.h")]
+    files=["registry.c"]+[f"image{i}/{n}" for i,*_ in REGIONS for n in ("spu_recomp.c","spu_recomp.h","lift_report.json")]
     cached=False
     if marker.is_file():
         try:
@@ -67,9 +88,12 @@ def prepare(upstream,port,elf):
                 dest.mkdir()
                 prefix=f"hs_roam{image}_"
                 print("Generating verified roaming SPU image "+str(image)+": "+str(len(bounds))+" candidate functions",flush=True)
-                subprocess.run([sys.executable,str(upstream/"tools/spu_lifter.py"),str(src),
+                command=[sys.executable,str(upstream/"tools/spu_lifter.py"),str(src),
                     "--base",hex(BASE),"--functions",str(funcs),"--symbol-prefix",prefix,
-                    "--return-entries","--merge-chunks","--report",str(dest/"lift_report.json"),"-o",str(dest)],check=True)
+                    "--return-entries","--merge-chunks","--report",str(dest/"lift_report.json"),"-o",str(dest)]
+                if image==6:
+                    command.extend(["--extra-funcs",hex(ENTRIES[image])])
+                subprocess.run(command,check=True)
                 for n in ("spu_recomp.c","spu_recomp.h"):
                     if not (dest/n).is_file(): raise RuntimeError("Missing roaming SPU source")
                     debase_includes(str(dest/n))
@@ -77,16 +101,28 @@ def prepare(upstream,port,elf):
                 if prefix+"spu_recomp_register" not in header: raise RuntimeError("Missing roaming registry")
                 observed=prefix+f"spu_func_{ENTRIES[image]:08X}"
                 if observed not in header:
+                    if image==6:
+                        raise ValueError("Observed image 6 entry was not emitted")
                     print("Warning: observed interpreter entry "+observed+" not emitted; other registered entries may still be used.",flush=True)
-                # Bytes are produced locally from owned ELF, never in the repository.
-                registry += [f"extern void {prefix}spu_recomp_register(void);",
-                    f"static const uint8_t bytes{image}[] = {{"] + [
-                    ",".join(f"0x{x:02X}" for x in raw[j:j+16])+"," for j in range(0,len(raw),16)
-                    ]+["};",f"static const spu_overlay_code_segment seg{image} = {{0x4000u, sizeof bytes{image}, bytes{image}}};"]
+                emitted=json.loads((dest/"lift_report.json").read_text())["functions"]
+                coverage=coverage_segments(emitted,BASE,size)
+                # Image 5 already passes full-span checks; retain that policy.
+                segments=coverage if image==6 else [(BASE,BASE+size)]
+                verified=sum(b-a for a,b in segments)
+                print(f"Image {image}: verifying {verified}/{size} bytes across {len(segments)} segments",flush=True)
+                # All lifted instruction bytes are checked. Only uncovered gaps
+                # may be excluded; their contents remain guest data.
+                registry += [f"extern void {prefix}spu_recomp_register(void);"]
+                for k,(a,b) in enumerate(segments):
+                    chunk=raw[a-BASE:b-BASE]
+                    registry += [f"static const uint8_t bytes{image}_{k}[] = {{"]+[
+                        ",".join(f"0x{x:02X}" for x in chunk[j:j+16])+"," for j in range(0,len(chunk),16)]+["};"]
+                registry += [f"static const spu_overlay_code_segment seg{image}[] = {{"]+[
+                    f"{{0x{a:X}u, sizeof bytes{image}_{k}, bytes{image}_{k}}}," for k,(a,b) in enumerate(segments)]+["};"]
                 calls += [f"    spu_begin_image({image});",
                           f"    {prefix}spu_recomp_register();",
-                          f"    int ok{image} = spu_overlay_register_verified_region(0x{ea:X}u,0x4000u,sizeof bytes{image},{image},&seg{image},1);",
-                          f'    fprintf(stderr,"[sky-roaming] image={image} source=0x{ea:X} span=0x{size:X} registered=%d\\n",ok{image});']
+                          f"    int ok{image} = spu_overlay_register_verified_region(0x{ea:X}u,0x4000u,0x{size:X}u,{image},seg{image},{len(segments)});",
+                          f'    fprintf(stderr,"[sky-roaming] image={image} source=0x{ea:X} span=0x{size:X} verified_bytes={verified} registered=%d\\n",ok{image});']
             registry+=["__attribute__((constructor)) static void register_roaming(void) {",
                        '    if (getenv("SKY_ROAMING_OFF")) return;']+calls+["    spu_begin_image(0);","}"]
             (staged/"registry.c").write_text("\n".join(registry)+"\n")
@@ -112,7 +148,12 @@ def prepare(upstream,port,elf):
         write_if_changed(main,original+include)
     elif include.strip() not in original:
         raise ValueError("Unexpected roaming CMake marker")
-    return {"profile":PROFILE,"regions":manifest["regions"],"cache_reused":cached}
+    summaries=[]
+    for image,ea,off,size,digest in REGIONS:
+        emitted=json.loads((target/f"image{image}/lift_report.json").read_text())["functions"]
+        segments=coverage_segments(emitted,BASE,size) if image==6 else [(BASE,BASE+size)]
+        summaries.append({"image":image,"verified_bytes":sum(b-a for a,b in segments),"segments":[[hex(a),hex(b)] for a,b in segments]})
+    return {"profile":PROFILE,"regions":manifest["regions"],"verification":summaries,"cache_reused":cached}
 
 
 def trace_residency(src):
@@ -124,9 +165,25 @@ def trace_residency(src):
         if (ctx->resident_code[slot].image_id == 5 || ctx->resident_code[slot].image_id == 6) {
             static unsigned sky_checks[2];
             unsigned k = match ? 0u : 1u;
-            if (__atomic_fetch_add(&sky_checks[k], 1, __ATOMIC_RELAXED) < 32)
+            if (__atomic_fetch_add(&sky_checks[k], 1, __ATOMIC_RELAXED) < 32) {
                 fprintf(stderr, "[sky-roaming] verify image=%d ls=0x%05X match=%d\\n",
                         ctx->resident_code[slot].image_id, ctx->resident_code[slot].lsa, match);
+                if (!match) {
+                    unsigned count=0, first=0, expected=0, actual=0;
+                    for (unsigned j=0; j<o->code_count; ++j) {
+                        const spu_overlay_code_segment* seg=&o->code[j];
+                        for (unsigned n=0; n<seg->size; ++n) {
+                            uint8_t got=ctx->ls[seg->lsa+n];
+                            if (got!=seg->bytes[n]) {
+                                if (!count) { first=seg->lsa+n; expected=seg->bytes[n]; actual=got; }
+                                ++count;
+                            }
+                        }
+                    }
+                    fprintf(stderr,"[sky-roaming] mismatch image=%d pc=0x%05X first_ls=0x%05X differing_bytes=%u expected=%02X actual=%02X\\n",
+                            ctx->resident_code[slot].image_id,ctx->pc,first,count,expected,actual);
+                }
+            }
         }""")
     src=once(src,
         "            if (!canon)\n                return (spu_lifted_fn)spu_lookup_memoized(lsa, ctx->resident_code[slot].image_id);",
