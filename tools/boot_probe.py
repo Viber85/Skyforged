@@ -24,6 +24,7 @@ from portable_tools import game_library_env, prefer_host_radv
 from spu_signature_scan import analyze as scan_spu_signatures, load_segments
 from spu_discovery import collect as discover_spu, update_catalog
 from cpu_probe import CPUProbe
+from native_profile import NativeProfile
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -365,6 +366,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         def expire():
             shutdown("time_limit")
         cpu_probe = CPUProbe(proc.pid,started) if performance_test else None
+        native_probe = NativeProfile(proc.pid,out) if performance_test else None
         quiet = QuietStall(out, proc, started, debugger, shutdown) if quiet_stall else None
         timer = None
         if mode != "launch-game":
@@ -439,6 +441,10 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 print(line, end="", flush=True)
         code = proc.wait()
         cpu_report = cpu_probe.finish() if cpu_probe else None
+        native_report = native_probe.finish() if native_probe else None
+        if native_report is not None:
+            write_report(out,"native_performance.json",native_report)
+            print("Native sampling: "+native_report["status"],flush=True)
         if cpu_report is not None:
             write_report(out,"cpu_performance.json",cpu_report)
         import signal
@@ -475,6 +481,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
     if cpu_report is not None:
         summary["cpu_performance"]={"sample_count":cpu_report["sample_count"]}
+    if native_report is not None:
+        summary["native_performance"]={"status":native_report["status"]}
     # Scan only the verified local ELF after execution; never modify the runtime.
     try:
         _, elf_data = verified_elf(elf)

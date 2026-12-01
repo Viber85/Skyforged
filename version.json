@@ -1,5 +1,5 @@
 {
-  "version": "0.0.46",
+  "version": "0.0.47",
   "impact": "launcher",
-  "notes": "Add 300-second real-SPURS performance test with discovery/policy/allocator tracing disabled and bounded Linux per-thread CPU sampling. Export CPU telemetry with FPS. Existing runtime unchanged; no recompilation required."
+  "notes": "Extend isolated performance test with optional unprivileged host perf CPU-clock profiling, thread wait channels and AMD GPU busy sampling. Export summarized profiling only; no kernel setting changes, no runtime rebuild."
 }

@@ -22,6 +22,15 @@ class CPUProbe:
         self.interval=interval
         self.hz=os.sysconf("SC_CLK_TCK")
         self.samples=[]
+        self.gpus=[]
+        for card in sorted(Path("/sys/class/drm").glob("card[0-9]*")):
+            try:
+                if card.name[4:].isdigit() and (card/"device/vendor").read_text().strip()=="0x1002":
+                    busy=card/"device/gpu_busy_percent"
+                    if busy.is_file():
+                        self.gpus.append((card.name,busy))
+            except OSError:
+                pass
         self.totals={}
         self.previous={}
         self.last=None
@@ -40,6 +49,10 @@ class CPUProbe:
             try:
                 tid=int(task.name)
                 row=parse_stat((task/"stat").read_text())
+                try:
+                    row["wait_channel"]=(task/"wchan").read_text().strip()[:80]
+                except OSError:
+                    row["wait_channel"]=""
                 key=(tid,row["start"])
                 current[key]=row
             except (OSError,ValueError,IndexError):
@@ -56,13 +69,20 @@ class CPUProbe:
                 ticks=max(0,row["ticks"]-old["ticks"])
                 self.totals[key]=self.totals.get(key,0)+ticks
                 rows.append({"tid":key[0],"name":row["name"],"state":row["state"],
-                             "cpu_pct":round(100*ticks/self.hz/elapsed,2)})
+                             "cpu_pct":round(100*ticks/self.hz/elapsed,2),
+                             "wait_channel":row["wait_channel"]})
             rows.sort(key=lambda r:r["cpu_pct"],reverse=True)
             states={}
             for row in current.values():
                 state=row["state"]
                 states[state]=states.get(state,0)+1
-            self.samples.append({"t":round(now-self.started,2),"interval_s":round(elapsed,3),
+            gpu={}
+            for name,path in self.gpus:
+                try:
+                    value=int(path.read_text().strip())
+                    if 0<=value<=100: gpu[name]=value
+                except (OSError,ValueError): pass
+            self.samples.append({"t":round(now-self.started,2),"interval_s":round(elapsed,3),"gpu_busy_pct":gpu,
                                  "cpu_pct":round(sum(r["cpu_pct"] for r in rows),2),
                                  "threads":len(current),"states":states,
                                  "top":rows[:16]})
@@ -81,5 +101,5 @@ class CPUProbe:
     def finish(self):
         self.stop.set()
         self.thread.join(timeout=3)
-        return {"schema":1,"sample_count":len(self.samples),"clock_ticks_per_second":self.hz,
+        return {"schema":2,"sample_count":len(self.samples),"clock_ticks_per_second":self.hz,
                 "samples":self.samples,"note":"100% is one CPU core. CPU delta only for threads observed in consecutive samples. Short-lived threads may be missed; names are host thread names, not guest-function attribution."}
