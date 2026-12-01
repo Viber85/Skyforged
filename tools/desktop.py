@@ -1,5 +1,6 @@
 """Native Qt widgets for the existing authenticated local launcher API."""
 import json
+from desktop_build_monitor import BuildPanel
 import threading
 import urllib.request
 import urllib.error
@@ -53,6 +54,7 @@ class Window(QMainWindow):
         p=self.pages["Diagnostics"]; self.button(p,"Export diagnostics","export"); self.button(p,"Test SDL window","graphics-sdl"); self.button(p,"Test Vulkan output","graphics-vulkan"); self.button(p,"Open results","open"); self.detail=QPlainTextEdit(); self.detail.setReadOnly(True); p.addWidget(self.detail)
         p=self.pages["Settings"]; self.update=QLabel(); self.update.setWordWrap(True); p.addWidget(self.update)
         self.button(p,"Check for updates","update-check"); self.install=self.button(p,"Download, install & restart","update-install")
+        self.build_panel=BuildPanel(); right.addWidget(self.build_panel)
         self.progress=QProgressBar(); right.addWidget(self.progress)
         self.log=QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumHeight(165); self.log.document().setMaximumBlockCount(1200); right.addWidget(self.log)
         bar=QHBoxLayout(); right.addLayout(bar); self.cancel=QPushButton("Cancel / stop game"); self.cancel.clicked.connect(lambda:self.post("cancel")); bar.addWidget(self.cancel); bar.addStretch()
@@ -107,7 +109,9 @@ class Window(QMainWindow):
         busy=s.get("busy",False); u=s.get("update_info",{}); self.status.setText(f"{s.get('result')}  ·  {s.get('action') or 'Idle'}  ·  {s.get('elapsed',0)} s")
         self.head.setText("SKYFORGED DEV  /  "+str(u.get("installed","")))
         mem=s.get("memory",{}); live=s.get("build_live",{})
-        self.summary.setText(f"Toolchain: {'Ready' if s.get('ready') else 'Setup needed'}\nAvailable RAM: {mem.get('available_mib','—')} MiB / {mem.get('total_mib','—')} MiB\nCompleted lift results: {len(runs)}\nBuild telemetry: "+json.dumps(live,ensure_ascii=False)[:500])
+        self.summary.setText(f"Toolchain: {'Ready' if s.get('ready') else 'Setup needed'}\nAvailable RAM: {mem.get('available_mib','—')} MiB / {mem.get('total_mib','—')} MiB\nCompleted lift results: {len(runs)}")
+        self.build_panel.render(s)
+        self.stack.setVisible(not (busy and s.get("action")=="optimized-build"))
         self.update.setText(str(u.get("status",""))+"\n"+str(u.get("notes","")))
         self.padinfo.setText("Virtual pad ready" if s.get("pad_ready") else "Launch game or boot test first")
         for btn in self.pads:btn.setEnabled(bool(s.get("pad_ready") and not s.get("pad_pending")))

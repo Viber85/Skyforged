@@ -1,5 +1,5 @@
 {
-  "version": "0.0.32",
+  "version": "0.0.33",
   "impact": "launcher",
-  "notes": "Portable compiler discovery including target-prefixed drivers, explicit bundled clangxx, relocated toolchain CI validation, safe missing-tool preflight, and native UI guard for timed stall capture. Existing AppImage may work with source update if prefixed compiler already present."
+  "notes": "Restore native Qt live build monitor: elapsed time, phase, CPU/RAM, active compiler files, worker queue, completed and failed commands, ccache and phase history. Show monitor automatically during O1 builds; no game code or compiler changes."
 }
