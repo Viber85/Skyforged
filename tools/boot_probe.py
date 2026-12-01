@@ -188,11 +188,11 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if quiet_stall and mode != 'boot-assets':
         raise ValueError('Quiet stall capture requires a timed boot with assets.')
     elf, _ = verified_elf(elf)
-    report = json.loads((run / ("optimized_pre_image2_v2_status.json" if variant == "optimized-pre-image2-v2" else "optimized_pre_code_boundary_status.json" if variant == "optimized-pre-boundary" else "optimized_pre_image2_entry_status.json" if variant == "optimized-pre-image2" else "optimized_pre_roaming_status.json" if variant == "optimized-pre-roaming" else "optimized_pre_policy_trace_status.json" if variant == "optimized-pre-policy" else "optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
+    report = json.loads((run / ("optimized_pre_performance_status.json" if variant == "optimized-pre-performance" else "optimized_pre_image2_v2_status.json" if variant == "optimized-pre-image2-v2" else "optimized_pre_code_boundary_status.json" if variant == "optimized-pre-boundary" else "optimized_pre_image2_entry_status.json" if variant == "optimized-pre-image2" else "optimized_pre_roaming_status.json" if variant == "optimized-pre-roaming" else "optimized_pre_policy_trace_status.json" if variant == "optimized-pre-policy" else "optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2") else "runtime_build_policy" if variant == "policy" else "runtime_build")
-    binary = build_dir / ("MyGameRecomp.pre-image2-v2" if variant == "optimized-pre-image2-v2" else "MyGameRecomp.pre-code-boundary" if variant == "optimized-pre-boundary" else "MyGameRecomp.pre-image2-entry" if variant == "optimized-pre-image2" else "MyGameRecomp.pre-roaming" if variant == "optimized-pre-roaming" else "MyGameRecomp.pre-policy-trace" if variant == "optimized-pre-policy" else "MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
+    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance") else "runtime_build_policy" if variant == "policy" else "runtime_build")
+    binary = build_dir / ("MyGameRecomp.pre-performance" if variant == "optimized-pre-performance" else "MyGameRecomp.pre-image2-v2" if variant == "optimized-pre-image2-v2" else "MyGameRecomp.pre-code-boundary" if variant == "optimized-pre-boundary" else "MyGameRecomp.pre-image2-entry" if variant == "optimized-pre-image2" else "MyGameRecomp.pre-roaming" if variant == "optimized-pre-roaming" else "MyGameRecomp.pre-policy-trace" if variant == "optimized-pre-policy" else "MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
@@ -213,17 +213,27 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     env = os.environ.copy()
     # Explicitly disable the upstream redirected-stderr verbose default in quiet mode.
     env["PS3_VERBOSE"] = "1" if detailed and mode != "launch-game" else "0"
+    performance = variant == "optimized" and not detailed and not crash_debug
+    if performance:
+        env.setdefault("PS3RECOMP_SPU_TASK_POOL", "1")
+        env.setdefault("SKY_TASK_LOG_SAMPLE", "1")
+    else:
+        env["PS3RECOMP_SPU_TASK_POOL"] = "0"
+        env.pop("SKY_TASK_LOG_SAMPLE", None)
+    print("Performance: SPU task pool=" + env["PS3RECOMP_SPU_TASK_POOL"], flush=True)
     env["SPURS_IDLE_PROBE"] = "0" if real_admission else "1"
     print("SPURS admission: " + ("ready-count / signal" if real_admission else "legacy idle probes"), flush=True)
     for key in ("FS_READ_ALL","FS_READ_PATH","SPU_DUMP_MISS","SPURS_PM_TRACE","SPURS_EF_STATS","MUTEX_WATCH","SPU_DMA_REPEAT_LOG","LV2_ERRDBG","PS3RECOMP_VK_DUMP","PS3RECOMP_VK_DUMP_EVERY"):
         env.pop(key, None)
     env.update(PS3_VFS_ROOT=str(workspace / "disc"), PS3_HDD0_ROOT=str(workspace / "hdd0"),
                PS3_HDD1_ROOT=str(workspace / "cache"), PS3_DEV_FLASH=str(workspace / "flash"),
-               PS3_STDIO_UNBUFFERED="1",
+               PS3_STDIO_UNBUFFERED="0" if performance else "1",
                PS3_TITLE="Skyforged — Heavenly Sword", PS3RECOMP_VK_WINDOW="1",
                PS3RECOMP_FULLSCREEN="0", PS3RECOMP_VK_FULLSCREEN="0",
                PS3RECOMP_RSX_ENGINE=engine, PS3RECOMP_VK_FPS="1",
                PS3RECOMP_VK_GUEST_PROGRAMS="1")
+    if performance:
+        env.pop("PS3_STDIO_UNBUFFERED", None)
     if crash_debug and mode != "launch-game":
         env.update(SPU_DMA_REPEAT_LOG="4", LV2_ERRDBG="1")
     if detailed and mode != "launch-game":
@@ -452,7 +462,7 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
-    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2"], default="baseline")
+    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
     parser.add_argument("--crash-debug", action="store_true")
     parser.add_argument("--real-admission", action="store_true")

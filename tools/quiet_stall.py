@@ -52,7 +52,8 @@ class QuietStall:
                 self.armed_at=t
             if "[RSX FPS]" in line: self.fps_at=t
             if "[spu_workload] async image=" in line and " RETURNED " in line:
-                self.task_returns+=1
+                total=re.search(r" total=(\d+)",line)
+                self.task_returns=max(self.task_returns,int(total[1])) if total else self.task_returns+1
                 self.last_task_return_at=t
             m=re.search(r'\[SYS\] sys_ppu_thread_create tid=(\d+) name="([^"]*)"',line)
             if m: self.guest.setdefault(m[1],{})["name"]=m[2][:100]

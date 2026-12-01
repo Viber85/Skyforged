@@ -38,6 +38,18 @@ def transform(path, src):
 '''
         src = once(src, 'fprintf(stderr, "[spu_workload] async image=%d RETURNED rc=%d "\n                    "(job ran to completion, did not loop)\\n", j->image_id, rc);',
                    'fprintf(stderr, "[spu_workload] async image=%d RETURNED rc=%d "\n                    "taskset=0x%08X slot=%u (runner returned)\\n", j->image_id, rc, j->taskset_ea, j->taskid);')
+        anchor = 'static void spu_taskset_task_exited(uint32_t taskset_ea, uint32_t done_task)'
+        src = once(src, anchor, "\n/* Skyforged: bounded hot-path logging; exact completion ordinal retained. */\nstatic int sky_task_log_sample(unsigned long long *counter, unsigned long long *ordinal)\n{\n    *ordinal = __atomic_add_fetch(counter, 1, __ATOMIC_RELAXED);\n    const char *enabled = ps3_env_once(\"SKY_TASK_LOG_SAMPLE\");\n    return !enabled || *ordinal <= 32 || *ordinal % 256 == 0;\n}\n" + anchor)
+        for anchor in ('fprintf(stderr, "[taskset] start task',
+                       'fprintf(stderr, "[taskset] built SpursTasksetContext',
+                       'fprintf(stderr,\\n        "[spu_workload] dispatch HIT (async)'):
+            src = once(src, anchor, '{ static unsigned long long sky_count; unsigned long long sky_n; if (sky_task_log_sample(&sky_count, &sky_n)) ' + anchor)
+        for anchor in ('start_elf[i], done_task);', 'j->taskset_ea, j->taskid); fflush(stderr);', '(unsigned long long)fp, args_ea, image_id);'):
+            src = once(src, anchor, anchor + ' }')
+        src = once(src, 'fprintf(stderr, "[spu_workload] async image=%d RETURNED rc=%d "',
+                   '{ static unsigned long long sky_returns; unsigned long long sky_n; if (sky_task_log_sample(&sky_returns, &sky_n)) fprintf(stderr, "[spu_workload] async image=%d RETURNED rc=%d "')
+        src = once(src, 'taskset=0x%08X slot=%u (runner returned)\\\\n", j->image_id, rc, j->taskset_ea, j->taskid);',
+                   'taskset=0x%08X slot=%u (runner returned) total=%llu\\\\n", j->image_id, rc, j->taskset_ea, j->taskid, sky_n); }')
         return src
     if path == FILES[2]:
         src = once(src, '        bump_unlock(); return (int64_t)(int32_t)CELL_ENOMEM;\n    }\n    int slot = -1;',

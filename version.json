@@ -1,5 +1,5 @@
 {
-  "version": "0.0.25",
+  "version": "0.0.26",
   "impact": "runtime",
-  "notes": "Retain image 2 entry 0x1B438 and lift observed indirect destination 0x1ADE0; require both entries in lift report/header. Preserve previous optimized runtime; incremental O1 build, no fresh PPU lift. Runtime validation pending."
+  "notes": "Enable upstream SPU task thread reuse in optimized quiet mode; sample hot task logs with completion ordinals; preserve 0.0.25 rollback; incremental O1 build. No new PPU lift. Performance and controller behavior not yet validated."
 }
