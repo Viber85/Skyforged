@@ -73,3 +73,11 @@ def prepare(port):
         write_if_changed(main,original+include)
     elif include.strip() not in original:
         raise ValueError("Unexpected incremental-build marker")
+
+
+def worker_limit(requested):
+    try:
+        cpus=len(os.sched_getaffinity(0))
+    except (AttributeError,OSError):
+        cpus=os.cpu_count() or 1
+    return max(1,min(12,requested,cpus))
