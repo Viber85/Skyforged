@@ -9,10 +9,16 @@ from pathlib import Path
 from boot_probe import verified_elf
 from spu_event_patch import write_if_changed
 
-PROFILE="verified-roaming-spu-v3"
+PROFILE="verified-roaming-spu-v4"
 BASE=0x4000
 MARK="# Skyforged verified roaming SPU v1"
 ENTRIES={5:0x9518,6:0x5444}
+# Observed entry words from 0.0.28. Never seed a mismatching address.
+HOT_WORDS={0xC86C:0x32800054,0x49C0:0x04002803,0x8544:0x32800054,0x803C:0x3881AC07,0x8154:0x3EC02A84,0x9834:0x040001DA,0x41B0:0x040001D2,0x5058:0x18372C95,0x4364:0x38816802,0xA4A4:0x32800054,0x1185C:0x32800054,0x11AAC:0x3FE10182,0xC088:0x01A00452,0x801C:0x040001D1,0x1187C:0x32800059,0xAF68:0x04003083}
+
+def matching_entries(code,base=BASE):
+    return sorted(pc for pc,word in HOT_WORDS.items() if base<=pc<=base+len(code)-4 and int.from_bytes(code[pc-base:pc-base+4],"big")==word)
+
 # Image 6: executable ends at 0x5920; constants and writable workspace follow.
 # Reference 0x57E0 code writes 0x5990/0x59A0 and uses 0x59B0..0x59F0 as data.
 CODE_END={6:0x5920}
@@ -95,8 +101,13 @@ def prepare(upstream,port,elf):
                 command=[sys.executable,str(upstream/"tools/spu_lifter.py"),str(src),
                     "--base",hex(BASE),"--functions",str(funcs),"--symbol-prefix",prefix,
                     "--return-entries","--merge-chunks","--report",str(dest/"lift_report.json"),"-o",str(dest)]
+                hot=matching_entries(code)
+                print(f"Image {image}: matching hot entries: {[hex(x) for x in hot]}",flush=True)
+                seeds=sorted(set(hot)|({ENTRIES[image]} if image==6 else set()))
+                if seeds:
+                    command.extend(["--extra-funcs",",".join(hex(x) for x in seeds)])
                 if image==6:
-                    command.extend(["--extra-funcs",hex(ENTRIES[image]),"--code-end",hex(CODE_END[image])])
+                    command.extend(["--code-end",hex(CODE_END[image])])
                 subprocess.run(command,check=True)
                 for n in ("spu_recomp.c","spu_recomp.h"):
                     if not (dest/n).is_file(): raise RuntimeError("Missing roaming SPU source")
@@ -156,7 +167,7 @@ def prepare(upstream,port,elf):
     for image,ea,off,size,digest in REGIONS:
         emitted=json.loads((target/f"image{image}/lift_report.json").read_text())["functions"]
         segments=coverage_segments(emitted,BASE,CODE_END[image]-BASE) if image==6 else [(BASE,BASE+size)]
-        summaries.append({"image":image,"verified_bytes":sum(b-a for a,b in segments),"segments":[[hex(a),hex(b)] for a,b in segments]})
+        summaries.append({"image":image,"matching_hot_entries":[hex(x) for x in matching_entries(data[off:off+CODE_END.get(image,BASE+size)-BASE])],"verified_bytes":sum(b-a for a,b in segments),"segments":[[hex(a),hex(b)] for a,b in segments]})
     return {"profile":PROFILE,"regions":manifest["regions"],"verification":summaries,"cache_reused":cached}
 
 

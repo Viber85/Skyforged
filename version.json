@@ -1,5 +1,5 @@
 {
-  "version": "0.0.28",
+  "version": "0.0.29",
   "impact": "runtime",
-  "notes": "SPU interpreter O3 and bounded resident-code provenance diagnostics to identify hot dynamic code safely. Preserve 0.0.27 runtime. Incremental O1 build; no fresh PPU lift. Controller fallback and native hot-module expansion pending identity verification."
+  "notes": "Match 16 observed interpreter entry words against verified local roaming code, seed matching entries only, preserve existing runtime residency verification; log 16-byte entry signatures for unmatched code. Preserve 0.0.28 rollback. Incremental O1 build; no PPU lift. Controller fallback pending."
 }

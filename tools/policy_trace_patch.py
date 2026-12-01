@@ -2,7 +2,7 @@
 from spu_event_patch import once
 
 SOURCE = "runtime/spu/spu_interp.c"
-PROFILE = "sampled-policy-interpreter-v2"
+PROFILE = "sampled-policy-interpreter-v3"
 def transform(src):
     src=once(src,
         "    uint64_t steps = 0;\n",
@@ -42,6 +42,8 @@ def transform(src):
                         for (unsigned slot=0; slot<4; ++slot)
                             if (ctx->resident_code[slot].image_id)
                                 fprintf(stderr, " slot=%u,img=%d,ea=%08X,ls=%05X,size=%X,verify=%d", slot,ctx->resident_code[slot].image_id,ctx->resident_code[slot].source_ea,ctx->resident_code[slot].lsa,ctx->resident_code[slot].size,ctx->resident_code[slot].verify_state);
+                        fprintf(stderr, " entry_bytes=");
+                        for(unsigned k=0;k<16 && ep+k<0x40000u;k++) fprintf(stderr,"%02X",ctx->ls[ep+k]);
                         fputc(10,stderr);
                     }
                     sky_reports++;
