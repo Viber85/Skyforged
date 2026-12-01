@@ -10,7 +10,7 @@ from boot_probe import verified_elf
 from spu_event_patch import write_if_changed
 import hot_spu_region as hot_region
 
-PROFILE="verified-roaming-spu-v5"
+PROFILE="verified-roaming-spu-v6"
 BASE=0x4000
 MARK="# Skyforged verified roaming SPU v1"
 ENTRIES={5:0x9518,6:0x5444,7:hot_region.ENTRY}
@@ -54,7 +54,7 @@ def coverage_segments(functions, base, size, maximum=8):
 def prepare(upstream,port,elf):
     _,data=verified_elf(elf)
     target=port/"sky_roaming_spu"
-    off, observed_pcs=hot_region.evidence(data,port.parent)
+    off, observed_entries, observed_pcs=hot_region.evidence(data,port.parent)
     raw7=data[off:off+hot_region.SIZE]
     regions=(*REGIONS,(7,hot_region.EA,off,hot_region.SIZE,hashlib.sha256(raw7).hexdigest()))
     manifest={"profile":PROFILE,"regions":[]}
@@ -63,6 +63,8 @@ def prepare(upstream,port,elf):
         if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
             raise ValueError("Unexpected roaming SPU bytes at "+hex(ea))
         manifest["regions"].append(dict(image=image,source_ea=hex(ea),load_lsa=hex(BASE),size=size,sha256=digest,code_end_exclusive=None if image==7 else hex(CODE_END.get(image,BASE+size))))
+    manifest["regions"][-1]["observed_entries"]=[hex(x) for x in sorted(observed_entries)]
+    manifest["regions"][-1]["observed_pcs"]=[hex(x) for x in sorted(observed_pcs)]
     # Reuse exact generated files from a previous successful generation.
     marker=target/"manifest.json"
     files=["registry.c"]+[f"image{i}/{n}" for i,*_ in regions for n in ("spu_recomp.c","spu_recomp.h","lift_report.json")]
@@ -90,7 +92,7 @@ def prepare(upstream,port,elf):
                 raw=data[off:off+size]
                 code=raw[:CODE_END.get(image,BASE+size)-BASE]
                 if image==7:
-                    bounds=hot_region.discover(code)
+                    bounds=hot_region.discover(code,observed_entries,observed_pcs)
                     base,length=BASE,len(code)
                 else:
                     bounds,(_,base,length)=detect_functions(code,base_override=BASE,raw=True)
@@ -109,7 +111,7 @@ def prepare(upstream,port,elf):
                 command=[sys.executable,str(upstream/"tools/spu_lifter.py"),str(src),
                     "--base",hex(BASE),"--functions",str(funcs),"--symbol-prefix",prefix,
                     "--return-entries","--merge-chunks","--report",str(dest/"lift_report.json"),"-o",str(dest)]
-                hot=[hot_region.ENTRY] if image==7 else matching_entries(code)
+                hot=sorted(observed_entries) if image==7 else matching_entries(code)
                 print(f"Image {image}: matching hot entries: {[hex(x) for x in hot]}",flush=True)
                 seeds=sorted(set(hot)|({ENTRIES[image]} if image==6 else set()))
                 if seeds:
@@ -130,10 +132,10 @@ def prepare(upstream,port,elf):
                 lift=json.loads((dest/"lift_report.json").read_text())
                 emitted=lift["functions"]
                 if image==7:
-                    if lift.get("unsupported") or hot_region.ENTRY not in {a for a,b in emitted}:
+                    if lift.get("unsupported") or not observed_entries.issubset({a for a,b in emitted}):
                         raise ValueError("Image 7 lift has unsupported instructions or missing entry")
-                    if not any(a<=pc<b for a,b in emitted for pc in observed_pcs):
-                        raise ValueError("Image 7 lift covers no sampled hot PCs")
+                    if any(not any(a<=pc<b for a,b in emitted) for pc in observed_pcs):
+                        raise ValueError("Image 7 lift misses sampled hot PCs")
                 coverage=coverage_segments(emitted,BASE,len(code))
                 # Image 5 already passes full-span checks; retain that policy.
                 segments=coverage if image in (6,7) else [(BASE,BASE+size)]
@@ -186,7 +188,7 @@ def prepare(upstream,port,elf):
     for image,ea,off,size,digest in regions:
         emitted=json.loads((target/f"image{image}/lift_report.json").read_text())["functions"]
         segments=coverage_segments(emitted,BASE,CODE_END.get(image,BASE+size)-BASE) if image in (6,7) else [(BASE,BASE+size)]
-        summaries.append({"image":image,"matching_hot_entries":[hex(x) for x in matching_entries(data[off:off+CODE_END.get(image,BASE+size)-BASE])],"verified_bytes":sum(b-a for a,b in segments),"segments":[[hex(a),hex(b)] for a,b in segments]})
+        summaries.append({"image":image,"matching_hot_entries":[hex(x) for x in (sorted(observed_entries) if image==7 else matching_entries(data[off:off+CODE_END.get(image,BASE+size)-BASE]))],"verified_bytes":sum(b-a for a,b in segments),"segments":[[hex(a),hex(b)] for a,b in segments]})
         if image==7:
             summaries[-1]["sampled_pcs"]=len(observed_pcs)
             summaries[-1]["covered_sampled_pcs"]=sum(any(a<=pc<b for a,b in emitted) for pc in observed_pcs)

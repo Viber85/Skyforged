@@ -13,41 +13,63 @@ def evidence(data,run):
     if len(offsets)!=1:
         raise ValueError("Image 7 has no unique file-backed source")
     off=offsets.pop()
+    original=False
+    entries=set()
+    pcs=set()
+    # Correlate independently in each boot; require the original DMA proof.
+    # No game bytes or signatures are stored in the repository.
     for folder in sorted(run.glob("boot-*"),reverse=True):
         log=folder/"boot.log"
         if folder.is_symlink() or log.is_symlink() or not log.is_file() or log.stat().st_size>64*1024*1024:
             continue
         with log.open(errors="replace") as f:
-            if not any(DMA.search(line) for line in f):
-                continue
-        with log.open(errors="replace") as f:
-            report=analyze(data,f)
+            text=f.read()
+        has_dma=bool(DMA.search(text))
+        if not has_dma and "[sky-spu-origin]" not in text:
+            continue
+        report=analyze(data,text.splitlines())
         for row in report.get("pc_correlations",[]):
-            if int(row["entry"],16)!=ENTRY or row["consistent_count"]!=1:
+            entry=int(row["entry"],16)
+            if row["consistent_count"]!=1 or not BASE<=entry<=BASE+SIZE-16:
                 continue
             match=row["consistent"][0]
-            if int(match["ea_minus_ls"],16)!=EA-BASE or len(match["matched_pcs"])<8:
+            if int(match["ea_minus_ls"],16)!=EA-BASE:
                 continue
-            pcs={int(p,16) for p in match["matched_pcs"]}
-            if all(BASE<=p<BASE+SIZE for p in pcs):
-                return off,pcs
-    raise ValueError("Image 7 requires a local DMA capture and matching SPU signature evidence; keep the previous runtime.")
+            observed={int(p,16) for p in match["matched_pcs"]}
+            if len(observed)<2 or not all(BASE<=p<BASE+SIZE for p in observed):
+                continue
+            if has_dma and entry==ENTRY and len(observed)>=8:
+                original=True
+            entries.add(entry)
+            pcs.update(observed)
+    if not original:
+        raise ValueError("Image 7 requires original local DMA capture and matching SPU signature evidence")
+    return off,entries,pcs
 
 DIRECT={"br","bra","brsl","brasl","brz","brnz","brhz","brhnz"}
 TERMINAL={"br","bra","bi","iret","stopd"}
 CALLS={"brsl","brasl","bisl","bisled"}
 RESUMING={0x100,0x110,0x111}
 
-def reachable(insns,target,base,size,entry):
+def reachable(insns,target,base,size,entry,additional=(),observed=()):
     """Follow direct branches and fallthrough from the observed entry only.
     Indirect targets are resolved by the existing runtime, not guessed here.
     """
     end=base+size
     by_pc={i.addr:i for i in insns if base<=i.addr<end}
     visited=set()
-    leaders={entry}
-    pending=[entry]
-    while pending:
+    leaders={entry,*additional}
+    pending=sorted(leaders,reverse=True)
+    seeds=iter(sorted(set(observed)))
+    while True:
+        if not pending:
+            seed=next(seeds,None)
+            if seed is None:
+                break
+            if seed in visited:
+                continue
+            leaders.add(seed)
+            pending.append(seed)
         pc=pending.pop()
         if pc in visited:
             continue
@@ -80,6 +102,6 @@ def reachable(insns,target,base,size,entry):
             bounds.append((pc,pc+4))
     return bounds
 
-def discover(raw):
+def discover(raw,entries,observed):
     from spu_lifter import SPULifter, disassemble_spu
-    return reachable(disassemble_spu(raw,BASE),SPULifter._branch_target,BASE,len(raw),ENTRY)
+    return reachable(disassemble_spu(raw,BASE),SPULifter._branch_target,BASE,len(raw),ENTRY,entries,observed)

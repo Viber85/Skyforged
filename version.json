@@ -1,5 +1,5 @@
 {
-  "version": "0.0.41",
+  "version": "0.0.42",
   "impact": "runtime",
-  "notes": "Experimental image 7: require matching local DMA capture and ELF signature evidence, follow reachable direct control flow from observed entry, reject unsupported lift, verify emitted instruction coverage. Preserve previous runtime. Incremental optimized build required; no new PPU lift."
+  "notes": "Expand verified Image 7 from cumulative local DMA and signature evidence, include new observed entries and uncovered sampled PCs, require full sampled coverage and no unsupported instructions. Preserve 0.0.41 binary. Incremental optimized build required; no PPU relift."
 }
