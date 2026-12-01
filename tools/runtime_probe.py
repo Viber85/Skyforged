@@ -8,6 +8,7 @@ import memory_accounting_patch
 import fast_build
 import policy_trace_patch
 import roaming_spu
+import spu_image2_entry
 import shutil
 import subprocess
 from pathlib import Path
@@ -47,8 +48,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
     status_path = run / ("optimized_runtime_status.json" if optimized else "policy_runtime_status.json" if policy else "runtime_build_status.json")
     build_dir = run / ("runtime_build_optimized" if optimized else "runtime_build_policy" if policy else "runtime_build")
     binary = build_dir / "MyGameRecomp"
-    backup = build_dir / ("MyGameRecomp.pre-roaming" if optimized else "MyGameRecomp.pre-event-fix")
-    backup_status = run / ("optimized_pre_roaming_status.json" if optimized else "policy_pre_event_status.json")
+    backup = build_dir / ("MyGameRecomp.pre-image2-entry" if optimized else "MyGameRecomp.pre-event-fix")
+    backup_status = run / ("optimized_pre_image2_entry_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
     try:
@@ -61,7 +62,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (not previous.get("runtime_patch",{}).get("roaming_spu") if optimized else not previous.get("runtime_patch")):
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (not previous.get("runtime_patch",{}).get("image2_entry") if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
@@ -77,6 +78,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
                 progress(0,4,"Generate or reuse verified roaming SPU sources")
                 report["runtime_patch"]["roaming_spu"]=roaming_spu.prepare(upstream,port,elf)
                 print("Roaming SPU: "+json.dumps(report["runtime_patch"]["roaming_spu"]),flush=True)
+                report["runtime_patch"]["image2_entry"]=spu_image2_entry.prepare(upstream,port,spu,elf)
+                print("SPU image 2: "+json.dumps(report["runtime_patch"]["image2_entry"]),flush=True)
                 fast_build.prepare(port)
                 report["build_plan"] = fast_build.choose(jobs)
                 report["linker"] = fast_build.linker(cxx)
@@ -146,7 +149,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
         raise
     finally:
         if optimized:
-            write_report(run, "roaming_build_status.json", report)
+            write_report(run, "image2_entry_build_status.json", report)
         elif policy:
             write_report(run, "event_patch_build_status.json", report)
         write_report(run, status_path.name, previous if report.get("previous_binary_restored") else report)
