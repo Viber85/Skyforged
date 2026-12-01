@@ -1,5 +1,5 @@
 {
-  "version": "0.0.23",
+  "version": "0.0.24",
   "impact": "runtime",
-  "notes": "Re-lift embedded SPU image 2 with verified missing entry 0x1B438; explicitly seed hot image 6 entry 0x5444 and verify every reported lifted code range with mismatch diagnostics. Existing PPU code unchanged; incremental O1 build required."
+  "notes": "Correct image-6 code/data boundary; per-file RAM-aware compiler admission with up to 12 workers, optional ccache, graphical CPU/RAM/job/source/link telemetry, phase timing and actual completed compile counts. Previous 0.0.23 preserved. Incremental O1 build required; no fresh PPU lift."
 }
