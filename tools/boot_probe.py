@@ -188,11 +188,11 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if quiet_stall and mode != 'boot-assets':
         raise ValueError('Quiet stall capture requires a timed boot with assets.')
     elf, _ = verified_elf(elf)
-    report = json.loads((run / ("optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
+    report = json.loads((run / ("optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator") else "runtime_build_policy" if variant == "policy" else "runtime_build")
-    binary = build_dir / ("MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
+    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory") else "runtime_build_policy" if variant == "policy" else "runtime_build")
+    binary = build_dir / ("MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
@@ -449,7 +449,7 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
-    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator"], default="baseline")
+    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
     parser.add_argument("--crash-debug", action="store_true")
     parser.add_argument("--real-admission", action="store_true")
