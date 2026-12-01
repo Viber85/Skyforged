@@ -1,5 +1,5 @@
 {
-  "version": "0.0.20",
+  "version": "0.0.21",
   "impact": "runtime",
-  "notes": "Correct title-specific LV2 memory budget, dynamic memory queries and container create/destroy syscalls using measured BCES00078 reference. Previous O1 preserved. Incremental runtime rebuild required; generated PPU and SPU unchanged."
+  "notes": "Adaptive staged build (up to 8 SDK jobs / 4 PPU jobs subject to available RAM), optional LLD, optimized SPU interpreter with bounded policy samples, and up to 30s grace for continuing task activity. 0.0.20 memory fixes retained. Incremental runtime build required; no fresh lift."
 }
