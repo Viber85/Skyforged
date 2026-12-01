@@ -9,12 +9,13 @@ from pathlib import Path
 from boot_probe import verified_elf
 from spu_event_patch import write_if_changed
 
-PROFILE="image2-observed-entry-v1"
+PROFILE="image2-observed-entry-v2"
 OFFSET=0xFEE400
 SIZE=147528
 SHA="e0182ccc0361a9427a69c126d02e6db68b69141683d19515fe8be0f0ff4e8efe"
 FP="8A01B7767C3C759E"
 ENTRY=0x1B438
+ENTRIES=(ENTRY,0x1ADE0)
 MARK="# Skyforged image2 entry overlay v1"
 
 def prepare(upstream,port,spu,elf):
@@ -30,7 +31,7 @@ def prepare(upstream,port,spu,elf):
     if not old.is_file():
         raise ValueError("Original SPU image 2 source not found")
     target=port/"sky_image2"
-    meta={"profile":PROFILE,"sha256":SHA,"entry":hex(ENTRY),"image":2,
+    meta={"profile":PROFILE,"sha256":SHA,"entry":hex(ENTRY),"entries":[hex(e) for e in ENTRIES],"image":2,
           "source_name":name,"original_entry":original_entry}
     files=("spu_recomp.c","spu_recomp.h")
     marker=target/"manifest.json"
@@ -52,14 +53,14 @@ def prepare(upstream,port,spu,elf):
             dest=t/"lift"
             subprocess.run([sys.executable,str(upstream/"tools/spu_lifter.py"),str(path),
                 "--auto-functions",str(path),"--symbol-prefix",prefix,
-                "--extra-funcs",hex(ENTRY),"--report",str(t/"report.json"),"-o",str(dest)],check=True)
+                "--extra-funcs",",".join(hex(e) for e in ENTRIES),"--report",str(t/"report.json"),"-o",str(dest)],check=True)
             report=json.loads((t/"report.json").read_text())
-            if not any(a==ENTRY and b>a for a,b in report["functions"]):
+            if not all(any(a==entry and b>a for a,b in report["functions"]) for entry in ENTRIES):
                 raise ValueError("Observed image 2 entry was not emitted")
             for n in files:
                 debase_includes(str(dest/n))
             header=(dest/"spu_recomp.h").read_text()
-            if prefix+f"spu_func_{ENTRY:08X}" not in header or prefix+"spu_func_"+original_entry not in header:
+            if any(prefix+f"spu_func_{entry:08X}" not in header for entry in ENTRIES) or prefix+"spu_func_"+original_entry not in header:
                 raise ValueError("Missing new or original SPU entry")
             for n in files:
                 write_if_changed(target/n,(dest/n).read_text())

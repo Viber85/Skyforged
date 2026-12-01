@@ -21,6 +21,7 @@ class CoverageTests(unittest.TestCase):
                 coverage_segments(f,0x4000,0x100)
     def test_image_identity(self):
         self.assertEqual(image2.ENTRY,0x1B438)
+        self.assertEqual(image2.ENTRIES,(0x1B438,0x1ADE0))
         self.assertEqual(image2.SIZE,147528)
         self.assertEqual(len(bytes.fromhex(image2.SHA)),32)
         self.assertEqual(image2.FP,"8A01B7767C3C759E")
