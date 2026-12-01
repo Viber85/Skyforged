@@ -1,5 +1,5 @@
 {
-  "version": "0.0.22",
+  "version": "0.0.23",
   "impact": "runtime",
-  "notes": "Locally recompile two verified streamed SPU regions from selected HS 01.10 ELF. Byte-checked overlay residency and bounded dispatch diagnostics. Retain O1/LLD adaptive build and previous 0.0.21 binary. Incremental runtime build required; no fresh PPU lift."
+  "notes": "Re-lift embedded SPU image 2 with verified missing entry 0x1B438; explicitly seed hot image 6 entry 0x5444 and verify every reported lifted code range with mismatch diagnostics. Existing PPU code unchanged; incremental O1 build required."
 }
