@@ -46,14 +46,35 @@ def alive(pid):
     except PermissionError:
         return True
 
+def rss_tree(pid):
+    # Approximate RSS of wrapper and children, including ccache/clang.
+    # RSS may double-count shared pages; retain a conservative 25% margin.
+    total=0
+    pending=[pid]
+    seen=set()
+    while pending and len(seen)<64:
+        p=pending.pop()
+        if p in seen: continue
+        seen.add(p)
+        try:
+            status=Path(f"/proc/{p}/status").read_text().splitlines()
+            total+=int(next(l.split()[1] for l in status if l.startswith("VmRSS:")))*1024
+        except (OSError,ValueError,StopIteration,IndexError): pass
+        try:
+            pending.extend(map(int,Path(f"/proc/{p}/task/{p}/children").read_text().split()))
+        except (OSError,ValueError): pass
+    return total
+
+def estimate(heavy):
+    return (5120 if heavy else 768)*MIB
+
 def admit(heavy, running, available):
     # Admission only: running compilers are never suspended or killed.
     if not running: return True
     if heavy and sum(bool(r["heavy"]) for r in running)>=4: return False
     if available is None: return len(running)<2
-    # Reserve headroom for system and growing in-flight jobs. Estimates.
-    need=(5120 if heavy else 768)*MIB
-    return available >= 3072*MIB+need+256*MIB*len(running)
+    reserved=sum(max(256*MIB,estimate(r["heavy"])-rss_tree(r["pid"])*3//4) for r in running)
+    return available >= 3072*MIB+estimate(heavy)+reserved
 
 def launcher(mode,args):
     directory=os.getenv("SKY_BUILD_STATE")
