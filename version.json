@@ -1,5 +1,5 @@
 {
-  "version": "0.0.26",
+  "version": "0.0.27",
   "impact": "runtime",
-  "notes": "Enable upstream SPU task thread reuse in optimized quiet mode; sample hot task logs with completion ordinals; preserve 0.0.25 rollback; incremental O1 build. No new PPU lift. Performance and controller behavior not yet validated."
+  "notes": "Fix double-escaped newline anchors in SPU task logging overlay. Incremental O1 build; no new PPU lift. Retain 0.0.25 rollback."
 }
