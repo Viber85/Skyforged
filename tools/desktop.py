@@ -46,13 +46,13 @@ class Window(QMainWindow):
         self.combo(p,"seconds","Boot duration",[(str(i)+" s",i) for i in (30,60,120,180,300)],180)
         self.combo(p,"driver","Video driver",[(i,i) for i in ("x11","wayland","auto")],"x11")
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
-        self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("DMA source capture + real SPURS","dma-source"),("Performance test (real SPURS)","performance-test")],"quiet-stall")
+        self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("DMA source capture + real SPURS","dma-source"),("Performance test (real SPURS)","performance-test"),("Low latency test (real SPURS)","low-latency-test")],"quiet-stall")
         for label,action in (("Configure native runtime","runtime-configure"),("Build native runtime","runtime-build"),("Build policy runtime","policy-build"),("Build optimized runtime (O1)","optimized-build"),("Empty boot test","boot-empty"),("Boot test with assets","boot-assets"),("Launch game","launch-game"),("Extract observed SPU workload","extract-workload")): self.button(p,label,action)
         p=self.pages["Controllers"]; self.button(p,"Detect & test controller","controller-test"); self.button(p,"Test vibration","controller-rumble"); self.padinfo=QLabel(); p.addWidget(self.padinfo); grid=QGridLayout(); p.addLayout(grid); self.pads=[]
         for i,k in enumerate(("up","down","left","right","cross","circle","square","triangle","start","select","l1","r1","l2","r2","l3","r3")):
             btn=QPushButton(k.title()); btn.clicked.connect(lambda checked=False,k=k:self.post("pad-press",button=k)); grid.addWidget(btn,i//4,i%4); self.pads.append(btn)
         p=self.pages["SPU Discovery"]; self.discovery_summary=QLabel("No discovery test yet"); self.discovery_summary.setWordWrap(True); p.addWidget(self.discovery_summary)
-        self.button(p,"Run discovery test (300 s)","discovery-test"); self.button(p,"Run performance test (300 s)","performance-test"); self.button(p,"Build verified batch (O1)","optimized-build")
+        self.button(p,"Run discovery test (300 s)","discovery-test"); self.button(p,"Run performance test (300 s)","performance-test"); self.button(p,"Run low latency test (300 s)","low-latency-test"); self.button(p,"Build verified batch (O1)","optimized-build")
         self.discovery_rows=QPlainTextEdit(); self.discovery_rows.setReadOnly(True); p.addWidget(self.discovery_rows)
         p=self.pages["Diagnostics"]; self.button(p,"Export diagnostics","export"); self.button(p,"Test SDL window","graphics-sdl"); self.button(p,"Test Vulkan output","graphics-vulkan"); self.button(p,"Open results","open"); self.detail=QPlainTextEdit(); self.detail.setReadOnly(True); p.addWidget(self.detail)
         p=self.pages["Settings"]; self.update=QLabel(); self.update.setWordWrap(True); p.addWidget(self.update)
@@ -89,11 +89,12 @@ class Window(QMainWindow):
         if a=="update-install" and QMessageBox.question(self,"Update","Install the checked update and restart?")!=QMessageBox.Yes:return
         if a in ("update-install","update-check","open"): self.post(a);return
         values={k:(w.text() if isinstance(w,QLineEdit) else w.currentData()) for k,w in self.fields.items()}
-        if a in ("launch-game","boot-empty") and values.get("detailed") in ("quiet-stall","crash-spurs","dma-source","performance-test"):
+        if a in ("launch-game","boot-empty") and values.get("detailed") in ("quiet-stall","crash-spurs","dma-source","performance-test","low-latency-test"):
             values["detailed"]="spurs"
             QMessageBox.information(self,"Skyforged","Timed diagnostic capture requires Boot test with assets. Using real SPURS without timed capture for this run.")
-        if a=="performance-test":
-            a="boot-assets"; values.update(variant="optimized",seconds=300,detailed="performance-test")
+        if a in ("performance-test","low-latency-test"):
+            detail=a
+            a="boot-assets"; values.update(variant="optimized",seconds=300,detailed=detail)
         if a=="discovery-test":
             a="boot-assets"; values.update(variant="optimized",seconds=300,detailed="spurs")
         self.post(a,**values)

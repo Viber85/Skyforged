@@ -189,7 +189,9 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False):
+    if low_latency:
+        performance_test=True
     if performance_test and (mode != 'boot-assets' or variant != 'optimized' or not real_admission or detailed or crash_debug or quiet_stall or dma_source):
         raise ValueError('Performance test requires Optimized O1, timed boot with assets and real SPURS.')
     if dma_source and (mode != 'boot-assets' or variant != 'optimized' or not real_admission or detailed or crash_debug or quiet_stall):
@@ -278,7 +280,10 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if quiet_stall or (crash_debug and real_admission and mode == "boot-assets"):
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="300")
     if performance_test:
+        # Keep the control test independent of inherited shell settings.
+        env["PS3RECOMP_USLEEP_SPIN_US"]="50" if low_latency else "0"
         print("Performance test: SPU discovery, policy and allocator trace disabled; CPU sampling enabled.",flush=True)
+        print("Guest usleep yield threshold: "+env["PS3RECOMP_USLEEP_SPIN_US"]+" us",flush=True)
     if pad_file is not None:
         pad_file = Path(pad_file).resolve(strict=True)
         if len(os.fsencode(pad_file)) >= 512 or not pad_file.is_file():
@@ -470,7 +475,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -479,6 +484,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                    shaders=shaders, input=input_info, frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
+    if performance_test:
+        summary["timer_test"]={"requested_usleep_spin_us":50 if low_latency else 0,"note":"Existing upstream deadline-yield option; requested guest delay unchanged. Confirm activation in boot log."}
     if cpu_report is not None:
         summary["cpu_performance"]={"sample_count":cpu_report["sample_count"]}
     if native_report is not None:
@@ -529,6 +536,7 @@ def main():
     parser.add_argument("--quiet-stall", action="store_true")
     parser.add_argument("--dma-source", action="store_true")
     parser.add_argument("--performance-test", action="store_true")
+    parser.add_argument("--low-latency-test", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -541,7 +549,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 

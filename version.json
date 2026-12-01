@@ -1,5 +1,5 @@
 {
-  "version": "0.0.47",
+  "version": "0.0.48",
   "impact": "launcher",
-  "notes": "Extend isolated performance test with optional unprivileged host perf CPU-clock profiling, thread wait channels and AMD GPU busy sampling. Export summarized profiling only; no kernel setting changes, no runtime rebuild."
+  "notes": "Opt-in low-latency A/B test using the pinned upstream PS3RECOMP_USLEEP_SPIN_US=50 setting for short guest waits. Keep control test at 0, export chosen setting and CPU/GPU telemetry. No runtime rebuild or host configuration changes."
 }
