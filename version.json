@@ -1,5 +1,5 @@
 {
-  "version": "0.0.30",
+  "version": "0.0.31",
   "impact": "launcher",
-  "notes": "Experimental native Qt desktop launcher, portable toolchain AppImage CI and existing-workspace migration. Browser fallback retained. AppImage binary, host compatibility and controller/FPS remain unverified."
+  "notes": "Repair stale SPURS regression fixture blocking both CI and AppImage builds; retain strict runtime patch anchors and all prior runtime behavior. Portable package remains experimental."
 }
