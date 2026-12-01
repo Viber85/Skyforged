@@ -1,5 +1,5 @@
 {
-  "version": "0.0.44",
+  "version": "0.0.45",
   "impact": "runtime",
-  "notes": "Experimental batch preparation for four locally observed DMA source ranges (images 8–11). Require complete transfer evidence, unique entry/PC signatures, reachable lift and no unsupported instructions; skip failed candidates. Filter discovery DMA to verified ELF file-backed addresses. Preserve previous runtime. Incremental optimized build required; no new PPU lift."
+  "notes": "Expand verified batch to four new DMA-confirmed candidate regions (images 12–15), combine discovery with unique periodic signatures, retain intact prior generated modules if expansion fails, report resolver verification per image. Preserve previous 0.0.44 runtime. Incremental optimized build required; no new PPU lift."
 }

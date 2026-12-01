@@ -6,14 +6,16 @@ import sys
 import tempfile
 from pathlib import Path
 from spu_discovery import collect, SAMPLE, DMA
-from spu_signature_scan import load_segments
+from spu_signature_scan import load_segments, analyze
 from spu_event_patch import write_if_changed
 import hot_spu_region
 
-PROFILE="verified-discovery-batch-v1"
+PROFILE="verified-discovery-batch-v2"
 BASE=0x4000
 REGIONS=((8,0x100D3C80,0x1D220),(9,0x100F0F00,0x2890),
-         (10,0x100FD580,0x1D1A0),(11,0x1011A780,0x1CA0))
+         (10,0x100FD580,0x1D1A0),(11,0x1011A780,0x1CA0),
+         (12,0x100C4280,0x8F00),(13,0x100F8A00,0x4B10),
+         (14,0x100B5300,0xEF10),(15,0x100CD200,0x6A10))
 
 def complete_transfer(lines,ea,size):
     intervals=set()
@@ -47,6 +49,7 @@ def evidence(data,run):
         if not any("[sky-discovery-dma]" in l for l in lines):
             continue
         report=collect(data,lines)
+        correlated=analyze(data,lines).get("pc_correlations",[])
         unique={(r["image"],int(r["entry"],16)):int(r["candidate_deltas"][0],16)
                 for r in report["entries"] if r["status"]=="unique_candidate"}
         for p in plans.values():
@@ -66,6 +69,26 @@ def evidence(data,run):
                 if raw[entry-BASE:entry-BASE+16]==bytes.fromhex(m[4]) and raw[pc-BASE:pc-BASE+16]==bytes.fromhex(m[5]):
                     p["entries"].add(entry)
                     p["pcs"].add(pc)
+            # Periodic legacy samples remain useful when the discovery table
+            # has filled. Require a unique exact ELF correlation AND the
+            # same-session complete transfer; do not infer module ownership
+            # from an LS address alone.
+            for row in correlated:
+                if row.get("consistent_count")!=1:
+                    continue
+                match=row["consistent"][0]
+                if int(match["ea_minus_ls"],16)!=ea-BASE:
+                    continue
+                entry=int(row["entry"],16)
+                pcs={int(pc,16) for pc in match["matched_pcs"]}
+                if entry%4 or not BASE<=entry<=BASE+size-16 or len(pcs)<2:
+                    continue
+                if not all(pc%4==0 and BASE<=pc<=BASE+size-4 for pc in pcs):
+                    continue
+                if raw[entry-BASE:entry-BASE+16]!=bytes.fromhex(row["signature"]):
+                    continue
+                p["entries"].add(entry)
+                p["pcs"].update(pcs)
     return plans
 
 def prepare(upstream,port,elf):
@@ -98,12 +121,19 @@ def prepare(upstream,port,elf):
         dest=target/f"image{image}"
         prefix=f"hs_batch{image}_"
         files=("spu_recomp.c","spu_recomp.h","lift_report.json")
+        old={}
+        old_input={}
+        intact=False
         try:
             old=json.loads((dest/"manifest.json").read_text())
-            cached=old.get("input")==manifest and all((dest/n).is_file() and
-                hashlib.sha256((dest/n).read_bytes()).hexdigest()==old.get("files",{}).get(n) for n in files)
+            old_input=old.get("input",{})
+            intact=(old_input.get("profile") in ("verified-discovery-batch-v1",PROFILE)
+                    and old_input.get("sha256")==manifest["sha256"]
+                    and all((dest/n).is_file() and hashlib.sha256((dest/n).read_bytes()).hexdigest()
+                            ==old.get("files",{}).get(n) for n in files))
         except (OSError,ValueError):
-            cached=False
+            intact=False
+        cached=intact and old_input.get("entries")==entries and old_input.get("pcs")==pcs
         try:
             print(f"SPU batch image {image}: {len(entries)} entries, {len(pcs)} sampled PCs",flush=True)
             with tempfile.TemporaryDirectory(prefix=f"batch-{image}-",dir=port) as tmp:
@@ -139,9 +169,34 @@ def prepare(upstream,port,elf):
             row.update(status="prepared",verified_bytes=verified,covered_sampled_pcs=len(pcs),
                        functions=len(emitted),cache_reused=cached)
         except (OSError,ValueError,RuntimeError,subprocess.SubprocessError,KeyError) as error:
-            row.update(status="skipped",reason=str(error)[:250])
-            print(f"SPU batch image {image} skipped: {error}",flush=True)
-            continue
+            # Never discard the previous verified module just because a new
+            # expansion failed. Recheck the cached source digests and coverage.
+            reason=str(error)[:250]
+            try:
+                if not intact or not all(hashlib.sha256((dest/n).read_bytes()).hexdigest()
+                            ==old.get("files",{}).get(n) for n in files):
+                    raise ValueError("No intact prior module")
+                old_entries=set(old_input["entries"])
+                old_pcs=set(old_input["pcs"])
+                if not old_entries.issubset(p["entries"]) or not old_pcs.issubset(p["pcs"]):
+                    raise ValueError("Prior evidence no longer present")
+                lift=json.loads((dest/"lift_report.json").read_text())
+                emitted=lift["functions"]
+                if lift.get("unsupported") or not old_entries.issubset({a for a,b in emitted}):
+                    raise ValueError("Prior lift validation failed")
+                if any(not any(a<=pc<b for a,b in emitted) for pc in old_pcs):
+                    raise ValueError("Prior coverage incomplete")
+                segments=coverage_segments(emitted,BASE,size)
+                span=max(b for a,b in segments)-BASE
+                verified=sum(b-a for a,b in segments)
+                row.update(status="prepared",verified_bytes=verified,
+                           covered_sampled_pcs=sum(any(a<=pc<b for a,b in emitted) for pc in pcs),
+                           functions=len(emitted),cache_reused=True,expansion_rejected=reason)
+                print(f"SPU batch image {image}: prior validated lift retained; {reason}",flush=True)
+            except (OSError,ValueError,RuntimeError,KeyError):
+                row.update(status="skipped",reason=reason)
+                print(f"SPU batch image {image} skipped: {reason}",flush=True)
+                continue
         sources.append(f"sky_batch_spu/image{image}/spu_recomp.c")
         registry.append(f"extern void {prefix}spu_recomp_register(void);")
         for k,(a,b) in enumerate(segments):
