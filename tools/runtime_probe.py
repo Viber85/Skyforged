@@ -9,6 +9,7 @@ import fast_build
 from portable_tools import runtime_tools
 import policy_trace_patch
 import roaming_spu
+import spu_batch
 import spu_image2_entry
 from build_monitor import BuildMonitor
 import shutil
@@ -51,8 +52,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
     status_path = run / ("optimized_runtime_status.json" if optimized else "policy_runtime_status.json" if policy else "runtime_build_status.json")
     build_dir = run / ("runtime_build_optimized" if optimized else "runtime_build_policy" if policy else "runtime_build")
     binary = build_dir / "MyGameRecomp"
-    backup = build_dir / ("MyGameRecomp.pre-discovery" if optimized else "MyGameRecomp.pre-event-fix")
-    backup_status = run / ("optimized_pre_discovery_status.json" if optimized else "policy_pre_event_status.json")
+    backup = build_dir / ("MyGameRecomp.pre-batch" if optimized else "MyGameRecomp.pre-event-fix")
+    backup_status = run / ("optimized_pre_batch_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
     # A missing tool must not overwrite the last linked runtime's status.
@@ -83,6 +84,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
                 progress(0,4,"Generate or reuse verified roaming SPU sources")
                 report["runtime_patch"]["roaming_spu"]=roaming_spu.prepare(upstream,port,elf)
                 print("Roaming SPU: "+json.dumps(report["runtime_patch"]["roaming_spu"]),flush=True)
+                report["runtime_patch"]["spu_batch"]=spu_batch.prepare(upstream,port,elf)
+                print("SPU discovery batch: "+json.dumps(report["runtime_patch"]["spu_batch"]),flush=True)
                 report["runtime_patch"]["image2_entry"]=spu_image2_entry.prepare(upstream,port,spu,elf)
                 print("SPU image 2: "+json.dumps(report["runtime_patch"]["image2_entry"]),flush=True)
                 fast_build.prepare(port)

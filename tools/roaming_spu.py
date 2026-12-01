@@ -199,11 +199,11 @@ def trace_residency(src):
     """Report a bounded number of actual verified resolver hits and rejects."""
     from spu_event_patch import once
     anchor="    spu_ovl_dump(ctx, ea, lsa, ls, size);"
-    src=once(src,anchor,anchor+"\n"+"    /* Observe distinct real GET ranges without modifying residency. */\n    {\n        static _Thread_local int enabled=-1;\n        typedef struct { uint32_t ea,lsa,size; int image,used; } sky_dma_record;\n        static _Thread_local sky_dma_record seen[512];\n        static unsigned records;\n        if (enabled<0) enabled=getenv(\"SKY_SPU_DISCOVERY\") != NULL;\n        if (enabled && size>=128 && lsa>=0x1000u &&\n            __atomic_load_n(&records,__ATOMIC_RELAXED)<4096u) {\n            unsigned h=(ea*2654435761u)^(lsa*2246822519u)^size^(unsigned)ctx->image_id;\n            for (unsigned p=0;p<512;++p) {\n                sky_dma_record* s=&seen[(h+p)&511u];\n                if (s->used) {\n                    if (s->ea==ea && s->lsa==lsa && s->size==size && s->image==ctx->image_id) break;\n                    continue;\n                }\n                s->used=1; s->ea=ea; s->lsa=lsa; s->size=size; s->image=ctx->image_id;\n                if (__atomic_fetch_add(&records,1,__ATOMIC_RELAXED)<4096u)\n                    fprintf(stderr,\"[sky-discovery-dma] img=%d ea=%08X ls=%05X size=%u\\n\",ctx->image_id,ea,lsa,size);\n                break;\n            }\n        }\n    }\n")
+    src=once(src,anchor,anchor+"\n"+"    /* Observe distinct real GET ranges without modifying residency. */\n    {\n        static _Thread_local int enabled=-1;\n        typedef struct { uint32_t ea,lsa,size; int image,used; } sky_dma_record;\n        static _Thread_local sky_dma_record seen[512];\n        static unsigned records;\n        static _Thread_local uint64_t lo[64],hi[64];\n        static _Thread_local unsigned range_count;\n        if (enabled<0) {\n            enabled=getenv(\"SKY_SPU_DISCOVERY\") != NULL;\n            const char* p=getenv(\"SKY_DISCOVERY_EA_RANGES\");\n            while (p && *p && range_count<64u) {\n                char* q;\n                uint64_t a=strtoull(p,&q,16);\n                if (q==p || *q!=':') break;\n                p=q+1;\n                uint64_t b=strtoull(p,&q,16);\n                if (q==p || b<=a || (*q && *q!=',')) break;\n                lo[range_count]=a; hi[range_count++]=b;\n                p=*q ? q+1 : q;\n            }\n        }\n        int file_backed=0;\n        if (enabled && size>=128 && lsa>=0x1000u)\n            for (unsigned r=0;r<range_count;++r)\n                if ((uint64_t)ea>=lo[r] && (uint64_t)ea+size<=hi[r]) { file_backed=1; break; }\n        if (file_backed &&\n            __atomic_load_n(&records,__ATOMIC_RELAXED)<4096u) {\n            unsigned h=(ea*2654435761u)^(lsa*2246822519u)^size^(unsigned)ctx->image_id;\n            for (unsigned p=0;p<512;++p) {\n                sky_dma_record* s=&seen[(h+p)&511u];\n                if (s->used) {\n                    if (s->ea==ea && s->lsa==lsa && s->size==size && s->image==ctx->image_id) break;\n                    continue;\n                }\n                s->used=1; s->ea=ea; s->lsa=lsa; s->size=size; s->image=ctx->image_id;\n                if (__atomic_fetch_add(&records,1,__ATOMIC_RELAXED)<4096u)\n                    fprintf(stderr,\"[sky-discovery-dma] img=%d ea=%08X ls=%05X size=%u\\n\",ctx->image_id,ea,lsa,size);\n                break;\n            }\n        }\n    }\n")
     src=once(src,
         "        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;",
         """        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;
-        if (ctx->resident_code[slot].image_id >= 5 && ctx->resident_code[slot].image_id <= 7) {
+        if (ctx->resident_code[slot].image_id >= 5 && ctx->resident_code[slot].image_id <= 11) {
             static unsigned sky_checks[2];
             unsigned k = match ? 0u : 1u;
             if (__atomic_fetch_add(&sky_checks[k], 1, __ATOMIC_RELAXED) < 32) {
@@ -231,8 +231,8 @@ def trace_residency(src):
         """            if (!canon) {
                 int image = ctx->resident_code[slot].image_id;
                 spu_lifted_fn fn = (spu_lifted_fn)spu_lookup_memoized(lsa, image);
-                if (fn && (image >= 5 && image <= 7)) {
-                    static unsigned sky_hits[3];
+                if (fn && (image >= 5 && image <= 11)) {
+                    static unsigned sky_hits[7];
                     if (__atomic_fetch_add(&sky_hits[image-5], 1, __ATOMIC_RELAXED) < 16)
                         fprintf(stderr, "[sky-roaming] resolve image=%d pc=0x%05X\\n", image, lsa);
                 }

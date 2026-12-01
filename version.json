@@ -1,5 +1,5 @@
 {
-  "version": "0.0.43",
+  "version": "0.0.44",
   "impact": "runtime",
-  "notes": "SPU Discovery phase 1: bounded entry and PC signatures, distinct DMA GET ranges, local persistent candidate catalog, SPU Discovery tab with 300 s capture. Existing verified image 7 build path retained; arbitrary candidate batch lifting not enabled. Incremental optimized build required; no new PPU lift."
+  "notes": "Experimental batch preparation for four locally observed DMA source ranges (images 8–11). Require complete transfer evidence, unique entry/PC signatures, reachable lift and no unsupported instructions; skip failed candidates. Filter discovery DMA to verified ELF file-backed addresses. Preserve previous runtime. Incremental optimized build required; no new PPU lift."
 }
