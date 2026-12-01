@@ -15,6 +15,7 @@ FIELDS = {
     "vulkan_graphics_status.json": GRAPHICS_FIELDS,
     "boot_status.json": ("mode", "runtime_variant", "spurs_admission", "runtime_patch", "boot_id", "optimization", "diagnostics_mode", "fps_sample_count", "launcher_lines_suppressed", "detailed_diagnostics", "return_code", "exit_signal", "crash_debugger", "quiet_stall", "shutdown_reason", "elapsed_seconds", "timed_out", "forced_kill", "duration_limit", "requested_driver", "actual_window_driver", "window_requested", "swapchain", "headless_fallback", "visible_window_verified", "requested_rsx_engine", "last_rsx_fps", "shaders", "input", "frame", "milestones", "counts", "unknown_rsx", "missing_spu", "spin_functions", "log_truncated", "gameplay_verified"),
     "policy_status.json": ("result", "address", "fingerprint", "size", "load_base", "entry_candidate", "image_id", "extracted", "file_offset", "raw_sha256", "function_candidates", "covered_bytes", "lifted", "registered_source", "execution_verified"),
+    "memory_accounting_build_status.json": ("configured","linked","variant","optimization","runtime_patch","previous_binary_restored","result"),
     "allocator_build_status.json": ("configured","linked","variant","optimization","runtime_patch","previous_binary_restored","result"),
     "gameplay_build_status.json": ("configured","linked","variant","optimization","runtime_patch","previous_binary_restored","result"),
     "lifecycle_build_status.json": ("configured","linked","variant","optimization","runtime_patch","previous_binary_restored","result"),
