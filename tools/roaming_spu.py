@@ -8,11 +8,12 @@ import tempfile
 from pathlib import Path
 from boot_probe import verified_elf
 from spu_event_patch import write_if_changed
+import hot_spu_region as hot_region
 
-PROFILE="verified-roaming-spu-v4"
+PROFILE="verified-roaming-spu-v5"
 BASE=0x4000
 MARK="# Skyforged verified roaming SPU v1"
-ENTRIES={5:0x9518,6:0x5444}
+ENTRIES={5:0x9518,6:0x5444,7:hot_region.ENTRY}
 # Observed entry words from 0.0.28. Never seed a mismatching address.
 HOT_WORDS={0xC86C:0x32800054,0x49C0:0x04002803,0x8544:0x32800054,0x803C:0x3881AC07,0x8154:0x3EC02A84,0x9834:0x040001DA,0x41B0:0x040001D2,0x5058:0x18372C95,0x4364:0x38816802,0xA4A4:0x32800054,0x1185C:0x32800054,0x11AAC:0x3FE10182,0xC088:0x01A00452,0x801C:0x040001D1,0x1187C:0x32800059,0xAF68:0x04003083}
 
@@ -53,15 +54,18 @@ def coverage_segments(functions, base, size, maximum=8):
 def prepare(upstream,port,elf):
     _,data=verified_elf(elf)
     target=port/"sky_roaming_spu"
+    off, observed_pcs=hot_region.evidence(data,port.parent)
+    raw7=data[off:off+hot_region.SIZE]
+    regions=(*REGIONS,(7,hot_region.EA,off,hot_region.SIZE,hashlib.sha256(raw7).hexdigest()))
     manifest={"profile":PROFILE,"regions":[]}
-    for image,ea,off,size,digest in REGIONS:
+    for image,ea,off,size,digest in regions:
         raw=data[off:off+size]
         if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
             raise ValueError("Unexpected roaming SPU bytes at "+hex(ea))
-        manifest["regions"].append(dict(image=image,source_ea=hex(ea),load_lsa=hex(BASE),size=size,sha256=digest,code_end_exclusive=hex(CODE_END.get(image,BASE+size))))
+        manifest["regions"].append(dict(image=image,source_ea=hex(ea),load_lsa=hex(BASE),size=size,sha256=digest,code_end_exclusive=None if image==7 else hex(CODE_END.get(image,BASE+size))))
     # Reuse exact generated files from a previous successful generation.
     marker=target/"manifest.json"
-    files=["registry.c"]+[f"image{i}/{n}" for i,*_ in REGIONS for n in ("spu_recomp.c","spu_recomp.h","lift_report.json")]
+    files=["registry.c"]+[f"image{i}/{n}" for i,*_ in regions for n in ("spu_recomp.c","spu_recomp.h","lift_report.json")]
     cached=False
     if marker.is_file():
         try:
@@ -82,10 +86,14 @@ def prepare(upstream,port,elf):
             registry=['#include <stdio.h>','#include <stdlib.h>','#include "spu_overlay_residency.h"',
                       'extern void spu_begin_image(int);']
             calls=[]
-            for image,ea,off,size,digest in REGIONS:
+            for image,ea,off,size,digest in regions:
                 raw=data[off:off+size]
                 code=raw[:CODE_END.get(image,BASE+size)-BASE]
-                bounds,(_,base,length)=detect_functions(code,base_override=BASE,raw=True)
+                if image==7:
+                    bounds=hot_region.discover(code)
+                    base,length=BASE,len(code)
+                else:
+                    bounds,(_,base,length)=detect_functions(code,base_override=BASE,raw=True)
                 if base!=BASE or length!=len(code) or not bounds:
                     raise ValueError("Invalid roaming function discovery")
                 if any(not BASE<=a<b<=BASE+len(code) for a,b in bounds):
@@ -101,7 +109,7 @@ def prepare(upstream,port,elf):
                 command=[sys.executable,str(upstream/"tools/spu_lifter.py"),str(src),
                     "--base",hex(BASE),"--functions",str(funcs),"--symbol-prefix",prefix,
                     "--return-entries","--merge-chunks","--report",str(dest/"lift_report.json"),"-o",str(dest)]
-                hot=matching_entries(code)
+                hot=[hot_region.ENTRY] if image==7 else matching_entries(code)
                 print(f"Image {image}: matching hot entries: {[hex(x) for x in hot]}",flush=True)
                 seeds=sorted(set(hot)|({ENTRIES[image]} if image==6 else set()))
                 if seeds:
@@ -116,13 +124,20 @@ def prepare(upstream,port,elf):
                 if prefix+"spu_recomp_register" not in header: raise RuntimeError("Missing roaming registry")
                 observed=prefix+f"spu_func_{ENTRIES[image]:08X}"
                 if observed not in header:
-                    if image==6:
-                        raise ValueError("Observed image 6 entry was not emitted")
+                    if image in (6,7):
+                        raise ValueError(f"Observed image {image} entry was not emitted")
                     print("Warning: observed interpreter entry "+observed+" not emitted; other registered entries may still be used.",flush=True)
-                emitted=json.loads((dest/"lift_report.json").read_text())["functions"]
+                lift=json.loads((dest/"lift_report.json").read_text())
+                emitted=lift["functions"]
+                if image==7:
+                    if lift.get("unsupported") or hot_region.ENTRY not in {a for a,b in emitted}:
+                        raise ValueError("Image 7 lift has unsupported instructions or missing entry")
+                    if not any(a<=pc<b for a,b in emitted for pc in observed_pcs):
+                        raise ValueError("Image 7 lift covers no sampled hot PCs")
                 coverage=coverage_segments(emitted,BASE,len(code))
                 # Image 5 already passes full-span checks; retain that policy.
-                segments=coverage if image==6 else [(BASE,BASE+size)]
+                segments=coverage if image in (6,7) else [(BASE,BASE+size)]
+                span=max(b for a,b in segments)-BASE if image==7 else CODE_END.get(image,BASE+size)-BASE
                 verified=sum(b-a for a,b in segments)
                 print(f"Image {image}: verifying {verified}/{size} bytes across {len(segments)} segments",flush=True)
                 # All lifted instruction bytes are checked. Only uncovered gaps
@@ -134,10 +149,14 @@ def prepare(upstream,port,elf):
                         ",".join(f"0x{x:02X}" for x in chunk[j:j+16])+"," for j in range(0,len(chunk),16)]+["};"]
                 registry += [f"static const spu_overlay_code_segment seg{image}[] = {{"]+[
                     f"{{0x{a:X}u, sizeof bytes{image}_{k}, bytes{image}_{k}}}," for k,(a,b) in enumerate(segments)]+["};"]
+                if image==7:
+                    calls += ['    if (!getenv("SKY_ROAMING7_OFF")) {']
                 calls += [f"    spu_begin_image({image});",
                           f"    {prefix}spu_recomp_register();",
-                          f"    int ok{image} = spu_overlay_register_verified_region(0x{ea:X}u,0x4000u,0x{CODE_END.get(image,BASE+size)-BASE:X}u,{image},seg{image},{len(segments)});",
-                          f'    fprintf(stderr,"[sky-roaming] image={image} source=0x{ea:X} span=0x{CODE_END.get(image,BASE+size)-BASE:X} verified_bytes={verified} registered=%d\\n",ok{image});']
+                          f"    int ok{image} = spu_overlay_register_verified_region(0x{ea:X}u,0x4000u,0x{span:X}u,{image},seg{image},{len(segments)});",
+                          f'    fprintf(stderr,"[sky-roaming] image={image} source=0x{ea:X} span=0x{span:X} verified_bytes={verified} registered=%d\\n",ok{image});']
+                if image==7:
+                    calls += ["    }"]
             registry+=["__attribute__((constructor)) static void register_roaming(void) {",
                        '    if (getenv("SKY_ROAMING_OFF")) return;']+calls+["    spu_begin_image(0);","}"]
             (staged/"registry.c").write_text("\n".join(registry)+"\n")
@@ -164,10 +183,13 @@ def prepare(upstream,port,elf):
     elif include.strip() not in original:
         raise ValueError("Unexpected roaming CMake marker")
     summaries=[]
-    for image,ea,off,size,digest in REGIONS:
+    for image,ea,off,size,digest in regions:
         emitted=json.loads((target/f"image{image}/lift_report.json").read_text())["functions"]
-        segments=coverage_segments(emitted,BASE,CODE_END[image]-BASE) if image==6 else [(BASE,BASE+size)]
+        segments=coverage_segments(emitted,BASE,CODE_END.get(image,BASE+size)-BASE) if image in (6,7) else [(BASE,BASE+size)]
         summaries.append({"image":image,"matching_hot_entries":[hex(x) for x in matching_entries(data[off:off+CODE_END.get(image,BASE+size)-BASE])],"verified_bytes":sum(b-a for a,b in segments),"segments":[[hex(a),hex(b)] for a,b in segments]})
+        if image==7:
+            summaries[-1]["sampled_pcs"]=len(observed_pcs)
+            summaries[-1]["covered_sampled_pcs"]=sum(any(a<=pc<b for a,b in emitted) for pc in observed_pcs)
     return {"profile":PROFILE,"regions":manifest["regions"],"verification":summaries,"cache_reused":cached}
 
 
@@ -177,7 +199,7 @@ def trace_residency(src):
     src=once(src,
         "        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;",
         """        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;
-        if (ctx->resident_code[slot].image_id == 5 || ctx->resident_code[slot].image_id == 6) {
+        if (ctx->resident_code[slot].image_id >= 5 && ctx->resident_code[slot].image_id <= 7) {
             static unsigned sky_checks[2];
             unsigned k = match ? 0u : 1u;
             if (__atomic_fetch_add(&sky_checks[k], 1, __ATOMIC_RELAXED) < 32) {
@@ -205,8 +227,8 @@ def trace_residency(src):
         """            if (!canon) {
                 int image = ctx->resident_code[slot].image_id;
                 spu_lifted_fn fn = (spu_lifted_fn)spu_lookup_memoized(lsa, image);
-                if (fn && (image == 5 || image == 6)) {
-                    static unsigned sky_hits[2];
+                if (fn && (image >= 5 && image <= 7)) {
+                    static unsigned sky_hits[3];
                     if (__atomic_fetch_add(&sky_hits[image-5], 1, __ATOMIC_RELAXED) < 16)
                         fprintf(stderr, "[sky-roaming] resolve image=%d pc=0x%05X\\n", image, lsa);
                 }

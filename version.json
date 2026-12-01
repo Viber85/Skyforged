@@ -1,5 +1,5 @@
 {
-  "version": "0.0.40",
-  "impact": "launcher",
-  "notes": "Opt-in bounded upstream DMA source capture for hot entry 0x49C0 and observed PC envelope 0x100F41C0-0x100F670C. Preserve optimized real SPURS execution. No native recompilation or guessed code registration."
+  "version": "0.0.41",
+  "impact": "runtime",
+  "notes": "Experimental image 7: require matching local DMA capture and ELF signature evidence, follow reachable direct control flow from observed entry, reject unsupported lift, verify emitted instruction coverage. Preserve previous runtime. Incremental optimized build required; no new PPU lift."
 }
