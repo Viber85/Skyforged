@@ -18,3 +18,24 @@ class PortableToolTests(unittest.TestCase):
     def test_regular_path(self):
         with patch.dict(os.environ,{},clear=True),patch("shutil.which",return_value="/usr/bin/clang++"):
             self.assertEqual(p.find_tool("clang++"),"/usr/bin/clang++")
+
+    def test_game_libraries_only_fallback_if_resolved(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d)/"lib").mkdir()
+            env={"PATH":"/usr/bin"}
+            missing={"status":"checked","missing":["libSPIRV.so.16"]}
+            resolved={"status":"checked","missing":[]}
+            with patch.dict(os.environ,{"SKYFORGED_PAYLOAD":"test","CONDA_PREFIX":d}), patch.object(p,"dependency_probe",side_effect=[missing,resolved]):
+                selected,info=p.game_library_env(Path("/tmp/MyGameRecomp"),env)
+                self.assertEqual(info["mode"],"portable")
+                self.assertEqual(selected["LD_LIBRARY_PATH"],str(Path(d)/"lib"))
+                self.assertNotIn("LD_LIBRARY_PATH",env)
+            with patch.dict(os.environ,{"SKYFORGED_PAYLOAD":"test","CONDA_PREFIX":d}), patch.object(p,"dependency_probe",return_value=resolved) as probe:
+                selected,info=p.game_library_env(Path("/tmp/rollback"),env)
+                self.assertIs(selected,env)
+                self.assertEqual(info["mode"],"native")
+                probe.assert_called_once()
+            with patch.dict(os.environ,{"SKYFORGED_PAYLOAD":"test","CONDA_PREFIX":d}), patch.object(p,"dependency_probe",side_effect=[missing,missing]):
+                selected,info=p.game_library_env(Path("/tmp/MyGameRecomp"),env)
+                self.assertIs(selected,env)
+                self.assertEqual(info["mode"],"unresolved")

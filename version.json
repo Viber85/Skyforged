@@ -1,5 +1,5 @@
 {
-  "version": "0.0.33",
+  "version": "0.0.34",
   "impact": "launcher",
-  "notes": "Restore native Qt live build monitor: elapsed time, phase, CPU/RAM, active compiler files, worker queue, completed and failed commands, ccache and phase history. Show monitor automatically during O1 builds; no game code or compiler changes."
+  "notes": "Fix portable runtime shared-library lookup (libSPIRV.so.16): dependency probe with original environment, retry with extracted toolchain libraries for game subprocess only if all dependencies resolve. Boot log records both probes. No rebuild or PPU lift required."
 }
