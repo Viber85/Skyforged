@@ -5,6 +5,8 @@ import os
 import spu_event_patch
 import allocator_trace
 import memory_accounting_patch
+import fast_build
+import policy_trace_patch
 import shutil
 import subprocess
 from pathlib import Path
@@ -42,8 +44,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
     status_path = run / ("optimized_runtime_status.json" if optimized else "policy_runtime_status.json" if policy else "runtime_build_status.json")
     build_dir = run / ("runtime_build_optimized" if optimized else "runtime_build_policy" if policy else "runtime_build")
     binary = build_dir / "MyGameRecomp"
-    backup = build_dir / ("MyGameRecomp.pre-memory-accounting" if optimized else "MyGameRecomp.pre-event-fix")
-    backup_status = run / ("optimized_pre_memory_accounting_status.json" if optimized else "policy_pre_event_status.json")
+    backup = build_dir / ("MyGameRecomp.pre-policy-trace" if optimized else "MyGameRecomp.pre-event-fix")
+    backup_status = run / ("optimized_pre_policy_trace_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
     try:
@@ -56,19 +58,24 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (not previous.get("runtime_patch",{}).get("memory_accounting") if optimized else not previous.get("runtime_patch")):
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (not previous.get("runtime_patch",{}).get("policy_trace") if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
                 write_report(run, backup_status.name, previous)
-            report["runtime_patch"] = spu_event_patch.prepare(upstream, port, lifecycle=optimized, gameplay=optimized, memory_accounting=optimized)
+            report["runtime_patch"] = spu_event_patch.prepare(upstream, port, lifecycle=optimized, gameplay=optimized, memory_accounting=optimized, policy_trace=optimized)
             print("SPU event patch prepared.", flush=True)
             if optimized:
                 report["runtime_patch"]["allocator_trace"] = allocator_trace.prepare(run, port)
                 print("Allocator trace overlay: " + json.dumps(report["runtime_patch"]["allocator_trace"]), flush=True)
                 report["runtime_patch"]["memory_accounting"] = memory_accounting_patch.prepare_loader(upstream,port)
                 print("Reference memory accounting: " + json.dumps(report["runtime_patch"]["memory_accounting"]), flush=True)
-        total = 2 if build else 1
+                report["runtime_patch"]["policy_trace"] = policy_trace_patch.PROFILE
+                fast_build.prepare(port)
+                report["build_plan"] = fast_build.choose(jobs)
+                report["linker"] = fast_build.linker(cxx)
+                print("Adaptive build: " + json.dumps(report["build_plan"]) + "; linker=" + report["linker"], flush=True)
+        total = (3 if optimized else 2) if build else 1
         progress(0, total, "Configure native runtime (Vulkan)")
         cmd = [cmake, "-S", str(port), "-B", str(build_dir),
                "-DCMAKE_C_COMPILER=" + cc, "-DCMAKE_CXX_COMPILER=" + cxx,
@@ -78,6 +85,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DCMAKE_BUILD_TYPE=Debug",
                "-DCMAKE_C_FLAGS_DEBUG=" + ("-O1 -g0" if optimized else "-O0 -g0"),
                "-DCMAKE_CXX_FLAGS_DEBUG=" + ("-O1 -g0" if optimized else "-O0 -g0")]
+        if optimized:
+            cmd.append("-DSKYFORGED_USE_LLD=" + ("ON" if report["linker"]=="lld" else "OFF"))
         subprocess.run(cmd, check=True)
         report["configured"] = True
         report["shader_build"] = shader_build_status(build_dir)
@@ -86,10 +95,33 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
             print("Guest shader translation not confirmed. Check glslang-devel and spirv-tools-devel before building.", flush=True)
         progress(1, total, "Native runtime configured")
         if build:
-            subprocess.run([cmake, "--build", str(build_dir), "--parallel", str(jobs if optimized else 1),
-                            "--target", "MyGameRecomp"], check=True)
+            if optimized:
+                subprocess.run([cmake,"--build",str(build_dir),"--parallel",str(report["build_plan"]["runtime_jobs"]),
+                                "--target","ps3recomp_runtime"],check=True)
+                progress(2,total,"SDK runtime compiled; checking PPU/SPU and linking")
+                # Re-evaluate free RAM before entering the heavy generated target.
+                final_plan=fast_build.choose(jobs)
+                report["build_plan"]["final_ppu_jobs"]=final_plan["ppu_jobs"]
+                report["build_plan"]["final_available_mib"]=final_plan["available_mib"]
+                parallel=final_plan["ppu_jobs"]
+                print("Final target jobs: "+str(parallel),flush=True)
+            else:
+                parallel=1
+            command=[cmake,"--build",str(build_dir),"--parallel",str(parallel),"--target","MyGameRecomp"]
+            try:
+                subprocess.run(command,check=True)
+            except subprocess.CalledProcessError:
+                if not optimized or report["linker"]!="lld":
+                    raise
+                # A tiny linker probe is not proof that the huge executable links.
+                # Retry once with the prior linker; keep compiled objects.
+                print("Fast-link build failed; retrying with default linker.",flush=True)
+                cmd[-1]="-DSKYFORGED_USE_LLD=OFF"
+                subprocess.run(cmd,check=True)
+                report["linker"]="default-fallback"
+                subprocess.run(command,check=True)
             report["linked"] = True
-            progress(2, total, "Native port target linked")
+            progress(total, total, "Native port target linked")
         report["result"] = "completed"
     except Exception as error:
         report["result"] = "failed"
@@ -107,7 +139,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
         raise
     finally:
         if optimized:
-            write_report(run, "memory_accounting_build_status.json", report)
+            write_report(run, "fast_build_status.json", report)
         elif policy:
             write_report(run, "event_patch_build_status.json", report)
         write_report(run, status_path.name, previous if report.get("previous_binary_restored") else report)
@@ -120,7 +152,7 @@ def main():
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--policy", action="store_true")
     parser.add_argument("--optimized", action="store_true")
-    parser.add_argument("--jobs", type=int, choices=[1,2], default=1)
+    parser.add_argument("--jobs", type=int, choices=[1,2,4,8], default=1)
     args = parser.parse_args()
     try:
         runtime_probe(completed_run(args.run), args.upstream.resolve(), args.build, args.policy, args.optimized, args.jobs)
