@@ -2,18 +2,17 @@
 import hashlib
 import json
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from boot_probe import verified_elf
 from spu_event_patch import write_if_changed
-from progress import progress
 
 PROFILE="verified-roaming-spu-v1"
 BASE=0x4000
 MARK="# Skyforged verified roaming SPU v1"
+ENTRIES={5:0x9518,6:0x5444}
 # Reference RPCS3 roaming-code boundaries; actual 0.0.21 PC/word samples
 # independently matched these exact ELF byte ranges at LS 0x4000.
 REGIONS=(
@@ -76,6 +75,9 @@ def prepare(upstream,port,elf):
                     debase_includes(str(dest/n))
                 header=(dest/"spu_recomp.h").read_text()
                 if prefix+"spu_recomp_register" not in header: raise RuntimeError("Missing roaming registry")
+                observed=prefix+f"spu_func_{ENTRIES[image]:08X}"
+                if observed not in header:
+                    print("Warning: observed interpreter entry "+observed+" not emitted; other registered entries may still be used.",flush=True)
                 # Bytes are produced locally from owned ELF, never in the repository.
                 registry += [f"extern void {prefix}spu_recomp_register(void);",
                     f"static const uint8_t bytes{image}[] = {{"] + [
@@ -111,3 +113,31 @@ def prepare(upstream,port,elf):
     elif include.strip() not in original:
         raise ValueError("Unexpected roaming CMake marker")
     return {"profile":PROFILE,"regions":manifest["regions"],"cache_reused":cached}
+
+
+def trace_residency(src):
+    """Report a bounded number of actual verified resolver hits and rejects."""
+    from spu_event_patch import once
+    src=once(src,
+        "        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;",
+        """        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;
+        if (ctx->resident_code[slot].image_id == 5 || ctx->resident_code[slot].image_id == 6) {
+            static unsigned sky_checks[2];
+            unsigned k = match ? 0u : 1u;
+            if (__atomic_fetch_add(&sky_checks[k], 1, __ATOMIC_RELAXED) < 32)
+                fprintf(stderr, "[sky-roaming] verify image=%d ls=0x%05X match=%d\\n",
+                        ctx->resident_code[slot].image_id, ctx->resident_code[slot].lsa, match);
+        }""")
+    src=once(src,
+        "            if (!canon)\n                return (spu_lifted_fn)spu_lookup_memoized(lsa, ctx->resident_code[slot].image_id);",
+        """            if (!canon) {
+                int image = ctx->resident_code[slot].image_id;
+                spu_lifted_fn fn = (spu_lifted_fn)spu_lookup_memoized(lsa, image);
+                if (fn && (image == 5 || image == 6)) {
+                    static unsigned sky_hits[2];
+                    if (__atomic_fetch_add(&sky_hits[image-5], 1, __ATOMIC_RELAXED) < 16)
+                        fprintf(stderr, "[sky-roaming] resolve image=%d pc=0x%05X\\n", image, lsa);
+                }
+                return fn;
+            }""")
+    return src
