@@ -533,6 +533,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--no-browser', action='store_true')
+    parser.add_argument('--desktop', action='store_true', help='Native Qt desktop window')
     args = parser.parse_args()
     if not sys.platform.startswith('linux'):
         parser.error('This launcher currently supports Linux only.')
@@ -552,10 +553,14 @@ def main():
         url = f'http://127.0.0.1:{server.server_port}/'
         print('Skyforged: ' + url, flush=True)
         threading.Thread(target=check_update, daemon=True).start()
-        if not args.no_browser:
+        if args.desktop:
+            from desktop import run_desktop
+            run_desktop(server, url, TOKEN)
+        elif not args.no_browser:
             webbrowser.open(url)
         try:
-            server.serve_forever()
+            if not args.desktop:
+                server.serve_forever()
         except KeyboardInterrupt:
             with LOCK:
                 CANCEL.set()

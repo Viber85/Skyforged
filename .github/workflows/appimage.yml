@@ -1,0 +1,59 @@
+name: Skyforged Dev AppImage
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - version.json
+      - tools/desktop.py
+      - tools/portable_workspace.py
+      - tools/portable-start.sh
+      - .github/workflows/appimage.yml
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: skyforge
+          create-args: >-
+            -c conda-forge
+            python=3.12 pyside6 pip conda-pack cmake ninja make
+            clang clangxx_linux-64 lld gxx_linux-64 pkg-config
+            sdl2 libvulkan-headers libvulkan-loader glslang spirv-tools
+            git gh gdb ccache
+          cache-environment: true
+      - name: Validate source and portable toolchain
+        shell: bash -el {0}
+        run: |
+          python -m compileall -q tools tests
+          python -m unittest discover -s tests
+          QT_QPA_PLATFORM=offscreen python -c "from PySide6.QtWidgets import QApplication; a=QApplication([]); import sys; sys.path.insert(0,'tools'); import desktop"
+          clang --version
+          pkg-config --cflags --libs sdl2 vulkan
+          clang++ -std=c++17 tools/graphics_probe.cpp -o /tmp/graphics-probe $(pkg-config --cflags --libs sdl2 vulkan)
+      - name: Assemble portable payload
+        shell: bash -el {0}
+        run: |
+          mkdir -p AppDir/project
+          git archive HEAD | tar -x -C AppDir/project
+          cp tools/portable-start.sh AppDir/portable-start.sh
+          cp tools/portable_workspace.py AppDir/portable_workspace.py
+          cp tools/app-run.sh AppDir/AppRun
+          chmod +x AppDir/AppRun AppDir/portable-start.sh
+          conda-pack -p "$CONDA_PREFIX" -o AppDir/toolchain.tar.gz
+          sha256sum AppDir/toolchain.tar.gz | cut -d' ' -f1 > AppDir/toolchain-id.txt
+          printf '[Desktop Entry]\nType=Application\nName=Skyforged Dev\nExec=Skyforged\nIcon=skyforged\nCategories=Development;\nTerminal=false\n' > AppDir/skyforged.desktop
+          printf '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128"><rect width="128" height="128" rx="22" fill="#191e26"/><path d="M88 30H43L30 49l13 15h35l9 15-10 15H31" fill="none" stroke="#e1c49b" stroke-width="10"/></svg>' > AppDir/skyforged.svg
+          ln -s skyforged.svg AppDir/.DirIcon
+          curl -fL --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o /tmp/appimagetool
+          chmod +x /tmp/appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 /tmp/appimagetool AppDir Skyforged-Dev-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Skyforged-Dev-x86_64
+          path: Skyforged-Dev-x86_64.AppImage
+          if-no-files-found: error
+          compression-level: 0

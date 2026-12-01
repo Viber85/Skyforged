@@ -44,7 +44,7 @@ def installed(root=ROOT):
 
 def gh(args, output=None):
     if not shutil.which("gh"):
-        raise RuntimeError("GitHub CLI is missing. Install gh inside Distrobox, then run gh auth login.")
+        raise RuntimeError("GitHub CLI is missing. Install GitHub CLI or use the Skyforged Dev portable toolchain, then run gh auth login.")
     env = os.environ.copy()
     env["GH_PROMPT_DISABLED"] = "1"
     env["GH_HOST"] = "github.com"
@@ -52,7 +52,7 @@ def gh(args, output=None):
                             stdout=output if output is not None else subprocess.PIPE,
                             stderr=subprocess.DEVNULL, env=env, timeout=90)
     if result.returncode:
-        raise RuntimeError("GitHub request failed. Check connection and gh auth status inside Distrobox.")
+        raise RuntimeError("GitHub request failed. Check connection and gh auth status in the launcher environment.")
     return result.stdout
 
 

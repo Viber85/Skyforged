@@ -1,5 +1,5 @@
 {
-  "version": "0.0.29",
-  "impact": "runtime",
-  "notes": "Match 16 observed interpreter entry words against verified local roaming code, seed matching entries only, preserve existing runtime residency verification; log 16-byte entry signatures for unmatched code. Preserve 0.0.28 rollback. Incremental O1 build; no PPU lift. Controller fallback pending."
+  "version": "0.0.30",
+  "impact": "launcher",
+  "notes": "Experimental native Qt desktop launcher, portable toolchain AppImage CI and existing-workspace migration. Browser fallback retained. AppImage binary, host compatibility and controller/FPS remain unverified."
 }
