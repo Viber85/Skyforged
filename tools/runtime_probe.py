@@ -7,6 +7,7 @@ import allocator_trace
 import memory_accounting_patch
 import fast_build
 import policy_trace_patch
+import roaming_spu
 import shutil
 import subprocess
 from pathlib import Path
@@ -16,7 +17,9 @@ from boot_probe import shader_build_status
 from recompile import ROOT
 
 
-def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
+def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, elf=None):
+    if optimized and not elf:
+        raise ValueError('Select the verified decrypted 1.10 EBOOT.elf for the roaming SPU lift.')
     if optimized and not policy:
         raise ValueError('Optimized build requires the SPU policy candidate.')
     check_upstream(upstream)
@@ -44,8 +47,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
     status_path = run / ("optimized_runtime_status.json" if optimized else "policy_runtime_status.json" if policy else "runtime_build_status.json")
     build_dir = run / ("runtime_build_optimized" if optimized else "runtime_build_policy" if policy else "runtime_build")
     binary = build_dir / "MyGameRecomp"
-    backup = build_dir / ("MyGameRecomp.pre-policy-trace" if optimized else "MyGameRecomp.pre-event-fix")
-    backup_status = run / ("optimized_pre_policy_trace_status.json" if optimized else "policy_pre_event_status.json")
+    backup = build_dir / ("MyGameRecomp.pre-roaming" if optimized else "MyGameRecomp.pre-event-fix")
+    backup_status = run / ("optimized_pre_roaming_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
     try:
@@ -58,12 +61,12 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (not previous.get("runtime_patch",{}).get("policy_trace") if optimized else not previous.get("runtime_patch")):
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (not previous.get("runtime_patch",{}).get("roaming_spu") if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
                 write_report(run, backup_status.name, previous)
-            report["runtime_patch"] = spu_event_patch.prepare(upstream, port, lifecycle=optimized, gameplay=optimized, memory_accounting=optimized, policy_trace=optimized)
+            report["runtime_patch"] = spu_event_patch.prepare(upstream, port, lifecycle=optimized, gameplay=optimized, memory_accounting=optimized, policy_trace=optimized, roaming=optimized)
             print("SPU event patch prepared.", flush=True)
             if optimized:
                 report["runtime_patch"]["allocator_trace"] = allocator_trace.prepare(run, port)
@@ -71,12 +74,16 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
                 report["runtime_patch"]["memory_accounting"] = memory_accounting_patch.prepare_loader(upstream,port)
                 print("Reference memory accounting: " + json.dumps(report["runtime_patch"]["memory_accounting"]), flush=True)
                 report["runtime_patch"]["policy_trace"] = policy_trace_patch.PROFILE
+                progress(0,4,"Generate or reuse verified roaming SPU sources")
+                report["runtime_patch"]["roaming_spu"]=roaming_spu.prepare(upstream,port,elf)
+                print("Roaming SPU: "+json.dumps(report["runtime_patch"]["roaming_spu"]),flush=True)
                 fast_build.prepare(port)
                 report["build_plan"] = fast_build.choose(jobs)
                 report["linker"] = fast_build.linker(cxx)
                 print("Adaptive build: " + json.dumps(report["build_plan"]) + "; linker=" + report["linker"], flush=True)
-        total = (3 if optimized else 2) if build else 1
-        progress(0, total, "Configure native runtime (Vulkan)")
+        total = (4 if optimized else 2) if build else (2 if optimized else 1)
+        offset = 1 if optimized else 0
+        progress(offset, total, "Configure native runtime (Vulkan)")
         cmd = [cmake, "-S", str(port), "-B", str(build_dir),
                "-DCMAKE_C_COMPILER=" + cc, "-DCMAKE_CXX_COMPILER=" + cxx,
                "-DPS3RECOMP_DIR=" + str(upstream), "-DRECOMP_DIR=" + str(run / "generated"),
@@ -93,12 +100,12 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
         print("Shader build metadata: " + json.dumps(report["shader_build"]), flush=True)
         if report["shader_build"]["translation_build_flag"] is not True:
             print("Guest shader translation not confirmed. Check glslang-devel and spirv-tools-devel before building.", flush=True)
-        progress(1, total, "Native runtime configured")
+        progress(1+offset, total, "Native runtime configured")
         if build:
             if optimized:
                 subprocess.run([cmake,"--build",str(build_dir),"--parallel",str(report["build_plan"]["runtime_jobs"]),
                                 "--target","ps3recomp_runtime"],check=True)
-                progress(2,total,"SDK runtime compiled; checking PPU/SPU and linking")
+                progress(2+offset,total,"SDK runtime compiled; checking PPU/SPU and linking")
                 # Re-evaluate free RAM before entering the heavy generated target.
                 final_plan=fast_build.choose(jobs)
                 report["build_plan"]["final_ppu_jobs"]=final_plan["ppu_jobs"]
@@ -139,7 +146,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1):
         raise
     finally:
         if optimized:
-            write_report(run, "fast_build_status.json", report)
+            write_report(run, "roaming_build_status.json", report)
         elif policy:
             write_report(run, "event_patch_build_status.json", report)
         write_report(run, status_path.name, previous if report.get("previous_binary_restored") else report)
@@ -152,10 +159,11 @@ def main():
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--policy", action="store_true")
     parser.add_argument("--optimized", action="store_true")
+    parser.add_argument("--elf", default=None)
     parser.add_argument("--jobs", type=int, choices=[1,2,4,8], default=1)
     args = parser.parse_args()
     try:
-        runtime_probe(completed_run(args.run), args.upstream.resolve(), args.build, args.policy, args.optimized, args.jobs)
+        runtime_probe(completed_run(args.run), args.upstream.resolve(), args.build, args.policy, args.optimized, args.jobs, args.elf)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Skyforged: {error}\n")
 
