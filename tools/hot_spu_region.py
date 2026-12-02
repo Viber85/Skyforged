@@ -13,6 +13,9 @@ def evidence(data,run):
     if len(offsets)!=1:
         raise ValueError("Image 7 has no unique file-backed source")
     off=offsets.pop()
+    from spu_discovery import collect, SAMPLE
+    from spu_batch import complete_transfer
+    raw=data[off:off+SIZE]
     original=False
     entries=set()
     pcs=set()
@@ -25,9 +28,27 @@ def evidence(data,run):
         with log.open(errors="replace") as f:
             text=f.read()
         has_dma=bool(DMA.search(text))
+        lines=text.splitlines()
+        # Discovery also supplies independently unique entry/PC signatures.
+        # Require a full same-session DMA transfer and exact local bytes;
+        # the original image 7 provenance requirement below is unchanged.
+        if "[sky-discovery-dma]" in text and complete_transfer(lines,EA,SIZE):
+            pairs=set(map(tuple,collect(data,lines,include_pairs=True)["unique_pairs"]))
+            for line in lines:
+                m=SAMPLE.search(line)
+                if not m or int(m[1])!=4:
+                    continue
+                entry,pc=int(m[2],16),int(m[3],16)
+                if (4,entry,pc,EA-BASE) not in pairs:
+                    continue
+                if entry%4 or pc%4 or not all(BASE<=x<=BASE+SIZE-16 for x in (entry,pc)):
+                    continue
+                if raw[entry-BASE:entry-BASE+16]==bytes.fromhex(m[4]) and raw[pc-BASE:pc-BASE+16]==bytes.fromhex(m[5]):
+                    entries.add(entry)
+                    pcs.add(pc)
         if not has_dma and "[sky-spu-origin]" not in text:
             continue
-        report=analyze(data,text.splitlines())
+        report=analyze(data,lines)
         for row in report.get("pc_correlations",[]):
             entry=int(row["entry"],16)
             if row["consistent_count"]!=1 or not BASE<=entry<=BASE+SIZE-16:

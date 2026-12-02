@@ -10,7 +10,7 @@ from spu_signature_scan import load_segments, analyze
 from spu_event_patch import write_if_changed
 import hot_spu_region
 
-PROFILE="verified-discovery-batch-v3"
+PROFILE="verified-discovery-batch-v4"
 BASE=0x4000
 REGIONS=((8,0x100D3C80,0x1D220),(9,0x100F0F00,0x2890),
          (10,0x100FD580,0x1D1A0),(11,0x1011A780,0x1CA0),
@@ -128,7 +128,7 @@ def prepare(upstream,port,elf):
         try:
             old=json.loads((dest/"manifest.json").read_text())
             old_input=old.get("input",{})
-            intact=(old_input.get("profile") in ("verified-discovery-batch-v1","verified-discovery-batch-v2",PROFILE)
+            intact=(old_input.get("profile") in ("verified-discovery-batch-v1","verified-discovery-batch-v2","verified-discovery-batch-v3",PROFILE)
                     and old_input.get("sha256")==manifest["sha256"]
                     and all((dest/n).is_file() and hashlib.sha256((dest/n).read_bytes()).hexdigest()
                             ==old.get("files",{}).get(n) for n in files))
@@ -140,8 +140,23 @@ def prepare(upstream,port,elf):
             with tempfile.TemporaryDirectory(prefix=f"batch-{image}-",dir=port) as tmp:
                 temp=Path(tmp)
                 if not cached:
+                    # Seed prior validated dispatch starts before exploring new
+                    # paths. Expansions still pass the original strict coverage
+                    # checks, and retain the prior lift if any check fails.
+                    roots=set(entries)
+                    observed=set(pcs)
+                    if intact:
+                        prior=json.loads((dest/"lift_report.json").read_text())
+                        if prior.get("unsupported"):
+                            raise ValueError("Prior lift contains unsupported instructions")
+                        for a,b in prior["functions"]:
+                            if a%4 or b%4 or not BASE<=a<b<=BASE+size:
+                                raise ValueError("Invalid prior function bounds")
+                            roots.add(a)
+                            observed.add(b-4)
+                    roots=sorted(roots)
                     bounds=hot_spu_region.reachable(disassemble_spu(raw,BASE),
-                        SPULifter._branch_target,BASE,size,entries[0],entries[1:],pcs)
+                        SPULifter._branch_target,BASE,size,roots[0],roots[1:],observed)
                     src=temp/"module.bin"
                     funcs=temp/"functions.json"
                     src.write_bytes(raw)

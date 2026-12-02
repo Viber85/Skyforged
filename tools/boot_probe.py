@@ -191,7 +191,12 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False):
+    if fast_discovery:
+        if direct_present or present_thread or batch_1024 or snapshot_batch or texture_retire:
+            raise ValueError('Fast SPU discovery requires ordinary batch 512; no other experimental renderer profile')
+        rsx_batch=True
+        color_init=True
     if texture_retire:
         color_init=True
     if color_init:
@@ -295,13 +300,15 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="30",
                    PS3RECOMP_VK_DIRECT_PRESENT="0", PS3RECOMP_RSX_PRESENT_THREAD="0")
     env.pop("SKY_POLICY_TRACE",None)
-    if not performance_test and report.get("runtime_patch",{}).get("policy_trace") and mode != "launch-game":
+    if (not performance_test or fast_discovery) and report.get("runtime_patch",{}).get("policy_trace") and mode != "launch-game":
         env["SKY_POLICY_TRACE"]="1"
     env.pop("SKY_SPU_DISCOVERY",None)
     env.pop("SKY_DISCOVERY_EA_RANGES",None)
-    if not performance_test and mode == "boot-assets" and real_admission and report.get("runtime_patch",{}).get("policy_trace") in ("discovery-policy-v4","discovery-policy-v5"):
+    if (not performance_test or fast_discovery) and mode == "boot-assets" and real_admission and report.get("runtime_patch",{}).get("policy_trace") in ("discovery-policy-v4","discovery-policy-v5"):
         env["SKY_SPU_DISCOVERY"]="1"
         env["SKY_DISCOVERY_EA_RANGES"]=",".join(f"{ea:x}:{ea+n:x}" for _,ea,n in load_segments(elf_data)[:64])
+    if fast_discovery and not env.get("SKY_SPU_DISCOVERY"):
+        raise ValueError("Selected runtime lacks the SPU discovery instrumentation; build optimized runtime first")
     env.pop("SKY_ALLOC_TRACE",None)
     if not performance_test and report.get("runtime_patch",{}).get("allocator_trace") and mode != "launch-game":
         env["SKY_ALLOC_TRACE"]="1"
@@ -332,7 +339,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if performance_test:
         # Keep the control test independent of inherited shell settings.
         env["PS3RECOMP_USLEEP_SPIN_US"]="50" if low_latency else "0"
-        print("Performance test: SPU discovery, policy and allocator trace disabled; CPU sampling enabled.",flush=True)
+        print("Fast SPU discovery: discovery and policy trace enabled; allocator trace disabled; CPU sampling enabled." if fast_discovery else "Performance test: SPU discovery, policy and allocator trace disabled; CPU sampling enabled.",flush=True)
         print("Guest usleep yield threshold: "+env["PS3RECOMP_USLEEP_SPIN_US"]+" us",flush=True)
     if pad_file is not None:
         pad_file = Path(pad_file).resolve(strict=True)
@@ -531,7 +538,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -616,6 +623,7 @@ def main():
     parser.add_argument("--rsx-snapshot-batch-test", action="store_true")
     parser.add_argument("--rsx-color-init-test", action="store_true")
     parser.add_argument("--rsx-texture-retire-test", action="store_true")
+    parser.add_argument("--fast-spu-discovery", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -628,7 +636,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
