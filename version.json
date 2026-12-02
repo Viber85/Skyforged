@@ -1,5 +1,5 @@
 {
-  "version": "0.0.55",
+  "version": "0.0.56",
   "impact": "runtime",
-  "notes": "Classify 20 Vulkan begin call sites and add opt-in color feedback snapshot recording into the existing 512-operation batch, preserving memory barriers and resource lifetime flushes. Export actual snapshot activity and merged counters. Preserve 0.0.54 runtime. Normal launch unchanged. Incremental optimized build required; no PPU relift."
+  "notes": "Opt-in merge of fresh color target layout transition and clear into an already open 512-operation batch, preserving memory barriers and existing resource lifetime flushes. Track total and merged initializations. Snapshot and direct presentation disabled for this experiment. Keep 0.0.55 fallback; no PPU relift; incremental runtime build required."
 }

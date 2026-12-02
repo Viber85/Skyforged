@@ -92,3 +92,21 @@ class RSXBatchTests(unittest.TestCase):
         self.assertEqual(env["SKY_VK_BATCH_SNAPSHOT"],"0")
         with self.assertRaises(ValueError):
             configure(env,True,snapshot_batch=True)
+
+    def test_color_init_isolated_and_counters(self):
+        env={}
+        configure(env,True,flush_profile=True,color_init=True)
+        self.assertEqual(env["VK_DRAW_BATCH_MAX"],"512")
+        self.assertEqual(env["SKY_VK_BATCH_COLOR_INIT"],"1")
+        self.assertEqual(env["SKY_VK_BATCH_SNAPSHOT"],"0")
+        result=summarize(["[sky-vk-color-init] total=200 merged=0 final=0"],True,flush_profile=True,color_init=True)
+        self.assertEqual(result["color_init_batch"]["activation"],"not_observed")
+        result=summarize(["[sky-vk-color-init] merged color target initialization active",
+                          "[sky-vk-color-init] total=200 merged=170 final=1"],True,flush_profile=True,color_init=True)
+        self.assertEqual(result["color_init_batch"]["activation"],"confirmed")
+        self.assertEqual(result["color_init_batch"]["merged_pct"],85.0)
+        self.assertTrue(result["color_init_batch"]["final"])
+        configure(env,True)
+        self.assertEqual(env["SKY_VK_BATCH_COLOR_INIT"],"0")
+        with self.assertRaises(ValueError):
+            configure(env,True,flush_profile=True,color_init=True,snapshot_batch=True)

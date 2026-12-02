@@ -54,8 +54,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
     status_path = run / ("optimized_runtime_status.json" if optimized else "policy_runtime_status.json" if policy else "runtime_build_status.json")
     build_dir = run / ("runtime_build_optimized" if optimized else "runtime_build_policy" if policy else "runtime_build")
     binary = build_dir / "MyGameRecomp"
-    backup = build_dir / ("MyGameRecomp.pre-snapshot-batch" if optimized else "MyGameRecomp.pre-event-fix")
-    backup_status = run / ("optimized_pre_snapshot_batch_status.json" if optimized else "policy_pre_event_status.json")
+    backup = build_dir / ("MyGameRecomp.pre-color-init" if optimized else "MyGameRecomp.pre-event-fix")
+    backup_status = run / ("optimized_pre_color_init_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
     # A missing tool must not overwrite the last linked runtime's status.

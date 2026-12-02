@@ -3,7 +3,9 @@ import re
 ACTIVATION=re.compile(r"draw batching: on \(up to (\d+) draws per submission\)")
 COUNTERS=re.compile(r"draw batching: (\d+) draws in (\d+) submissions")
 
-def configure(env, enabled, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False):
+def configure(env, enabled, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False, color_init=False):
+    if color_init and (not enabled or direct or present_thread or not flush_profile or snapshot_batch or max_draws!=512):
+        raise ValueError('Color init experiment requires isolated ordinary batch 512 with profiling')
     if snapshot_batch and (not enabled or direct or present_thread or not flush_profile):
         raise ValueError('Snapshot batching requires ordinary batched rendering with profiling')
     if max_draws not in (512,1024):
@@ -19,6 +21,7 @@ def configure(env, enabled, direct=False, present_thread=False, max_draws=512, f
                VK_DRAW_BATCH_MAX=str(max_draws),
                SKY_VK_FLUSH_PROFILE="1" if flush_profile else "0",
                SKY_VK_BATCH_SNAPSHOT="1" if snapshot_batch else "0",
+               SKY_VK_BATCH_COLOR_INIT="1" if color_init else "0",
                PS3RECOMP_VK_DIRECT_PRESENT="1" if direct else "0",
                PS3RECOMP_RSX_PRESENT_THREAD="1" if present_thread else "0",
                PS3RECOMP_RSX_PRESENT_THREAD_DEPTH="3",
@@ -30,7 +33,8 @@ THREAD_STATS=re.compile(r"\[rsx present-thread\] (final )?staged=(\d+) presented
 FLUSH_ON=re.compile(r"\[sky-vk-flush\] enabled limit=(\d+)")
 FLUSH_ROW=re.compile(r"\[sky-vk-flush\] final=([01]) t=([\d.]+) reason=([a-z_]+) n=(\d+) ops=(\d+) draws=(\d+) submit_us=(\d+) max_us=(\d+) errors=(\d+) max_ops=(\d+) vb=(\d+) ib=(\d+) ub=(\d+) sb=(\d+) sets=(\d+)")
 
-def summarize(lines, requested, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False):
+def summarize(lines, requested, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False, color_init=False):
+    color={"requested":color_init,"activation":"not_observed" if color_init else "disabled_control"}
     snapshot={"requested":snapshot_batch,"activation":"not_observed" if snapshot_batch else "disabled_control"}
     flush={"requested":flush_profile,"activation":"not_observed" if flush_profile else "disabled_control"}
     reasons={}
@@ -41,6 +45,17 @@ def summarize(lines, requested, direct=False, present_thread=False, max_draws=51
             "direct_present_activation":"not_instrumented" if direct else "disabled_control",
             "direct_submit_errors":0,"swapchain_errors":0}
     for line in lines:
+        if color_init:
+            if "[sky-vk-color-init] merged color target initialization active" in line:
+                color["activation"]="confirmed"
+            match=re.search(r"\[sky-vk-color-init\] total=(\d+) merged=(\d+) final=([01])",line)
+            if match:
+                total,merged=int(match[1]),int(match[2])
+                color.update(total=total,merged=merged,final=match[3]=="1")
+                if merged:
+                    color["activation"]="confirmed"
+                if total:
+                    color["merged_pct"]=round(100*merged/total,2)
         if snapshot_batch:
             if "[sky-vk-snapshot] color snapshot batching active" in line:
                 snapshot["activation"]="confirmed"
@@ -98,6 +113,7 @@ def summarize(lines, requested, direct=False, present_thread=False, max_draws=51
                      note="Cumulative per-reason counters. Operations include draws, texture copies and clears. Submit/wait is elapsed host time, not exclusive GPU execution time.")
         if flush["flushes"]:
             flush["draws_per_flush"]=round(flush["draws"]/flush["flushes"],2)
+    result["color_init_batch"]=color
     result["snapshot_batch"]=snapshot
     result["flush_profile"]=flush
     return result
