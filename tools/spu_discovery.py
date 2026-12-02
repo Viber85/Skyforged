@@ -10,7 +10,7 @@ SAMPLE=re.compile(r"\[sky-discovery\] img=(-?\d+) entry=([0-9A-Fa-f]{5}) pc=([0-
 DMA=re.compile(r"\[sky-discovery-dma\] img=(-?\d+) ea=([0-9A-Fa-f]{8}) ls=([0-9A-Fa-f]{5}) size=(\d+)")
 LIMIT=4096
 
-def collect(data,lines):
+def collect(data,lines,include_pairs=False):
     segments=load_segments(data)
     samples=set()
     transfers=set()
@@ -42,6 +42,7 @@ def collect(data,lines):
         return {ea-base for ea,base,size,off in pages[(image,ls//4096)]
                 if base<=ls and ls+16<=base+size and data[off+ls-base:off+ls-base+16]==needle}
     found=defaultdict(lambda:{"pcs":set(),"deltas":set(),"matched_pcs":set()})
+    pairs=set()
     for image,entry,pc,es,ps in sorted(samples):
         row=found[(image,entry)]
         row["pcs"].add(pc)
@@ -49,13 +50,15 @@ def collect(data,lines):
         if matched:
             row["matched_pcs"].add(pc)
             row["deltas"].update(matched)
+            if include_pairs and len(matched)==1:
+                pairs.add((image,entry,pc,next(iter(matched))))
     rows=[]
     for (image,entry),r in sorted(found.items()):
         rows.append({"image":image,"entry":hex(entry),"sampled_pcs":len(r["pcs"]),
                      "matched_pcs":len(r["matched_pcs"]),"candidate_deltas":[hex(x) for x in sorted(r["deltas"])],
                      "status":"unique_candidate" if len(r["deltas"])==1 else "ambiguous" if r["deltas"] else "unresolved"})
     rows.sort(key=lambda r:(-r["matched_pcs"],-r["sampled_pcs"],r["image"],r["entry"]))
-    return {"schema":1,"sample_count":len(samples),"file_backed_dma_ranges":len(transfers),
+    return {**({"unique_pairs":sorted(pairs)} if include_pairs else {}),"schema":1,"sample_count":len(samples),"file_backed_dma_ranges":len(transfers),
             "entries":rows,"note":"Observed signatures and DMA candidates only. No automatic registration, module boundary proof or measured call counts."}
 
 def update_catalog(run,boot_id,report):

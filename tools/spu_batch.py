@@ -10,7 +10,7 @@ from spu_signature_scan import load_segments, analyze
 from spu_event_patch import write_if_changed
 import hot_spu_region
 
-PROFILE="verified-discovery-batch-v2"
+PROFILE="verified-discovery-batch-v3"
 BASE=0x4000
 REGIONS=((8,0x100D3C80,0x1D220),(9,0x100F0F00,0x2890),
          (10,0x100FD580,0x1D1A0),(11,0x1011A780,0x1CA0),
@@ -48,7 +48,8 @@ def evidence(data,run):
             lines=f.readlines()
         if not any("[sky-discovery-dma]" in l for l in lines):
             continue
-        report=collect(data,lines)
+        report=collect(data,lines,include_pairs=True)
+        pairs=set(map(tuple,report["unique_pairs"]))
         correlated=analyze(data,lines).get("pc_correlations",[])
         unique={(r["image"],int(r["entry"],16)):int(r["candidate_deltas"][0],16)
                 for r in report["entries"] if r["status"]=="unique_candidate"}
@@ -62,7 +63,7 @@ def evidence(data,run):
                 if not m or int(m[1])!=4:
                     continue
                 entry,pc=int(m[2],16),int(m[3],16)
-                if unique.get((4,entry))!=ea-BASE:
+                if unique.get((4,entry))!=ea-BASE and (4,entry,pc,ea-BASE) not in pairs:
                     continue
                 if entry%4 or pc%4 or not all(BASE<=a<=BASE+size-16 for a in (entry,pc)):
                     continue
@@ -127,7 +128,7 @@ def prepare(upstream,port,elf):
         try:
             old=json.loads((dest/"manifest.json").read_text())
             old_input=old.get("input",{})
-            intact=(old_input.get("profile") in ("verified-discovery-batch-v1",PROFILE)
+            intact=(old_input.get("profile") in ("verified-discovery-batch-v1","verified-discovery-batch-v2",PROFILE)
                     and old_input.get("sha256")==manifest["sha256"]
                     and all((dest/n).is_file() and hashlib.sha256((dest/n).read_bytes()).hexdigest()
                             ==old.get("files",{}).get(n) for n in files))
@@ -160,6 +161,16 @@ def prepare(upstream,port,elf):
                     raise ValueError("Missing sampled execution coverage")
                 segments=coverage_segments(emitted,BASE,size)
                 span=max(b for a,b in segments)-BASE
+                if intact and not cached:
+                    prior_functions=json.loads((dest/"lift_report.json").read_text())["functions"]
+                    # Every previous entry must still be dispatchable. Do not
+                    # accept an expansion that silently shrinks native coverage.
+                    if not {a for a,b in prior_functions}.issubset({a for a,b in emitted}):
+                        raise ValueError("Expansion would remove prior dispatch entries")
+                    old_code=coverage_segments(prior_functions,BASE,size,maximum=len(prior_functions))
+                    new_code=coverage_segments(emitted,BASE,size,maximum=len(emitted))
+                    if any(not any(c<=a and b<=d for c,d in new_code) for a,b in old_code):
+                        raise ValueError("Expansion would remove prior native coverage")
                 if not cached:
                     for n in files:
                         write_if_changed(dest/n,(temp/n).read_text())

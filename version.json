@@ -1,5 +1,5 @@
 {
-  "version": "0.0.48",
-  "impact": "launcher",
-  "notes": "Opt-in low-latency A/B test using the pinned upstream PS3RECOMP_USLEEP_SPIN_US=50 setting for short guest waits. Keep control test at 0, export chosen setting and CPU/GPU telemetry. No runtime rebuild or host configuration changes."
+  "version": "0.0.49",
+  "impact": "runtime",
+  "notes": "Expand existing SPU batch using independently unique entry/PC signature pairs even when LS entries are reused. Reject loss of prior native coverage and retain previous runtime. Add optional 300-second low-latency frame timeline test with 100–120 s capture and bounded summary. No new module boundaries guessed. Incremental optimized build required; no PPU relift."
 }
