@@ -117,8 +117,8 @@ def attempt(upstream,temp,dest,data,proof,coverage_segments):
         raise ValueError("Missing image 5 expansion registry")
     for n in ("spu_recomp.c","spu_recomp.h"):
         debase_includes(str(work/n))
-    for n in ("spu_recomp.c","spu_recomp.h","lift_report.json"):
-        (dest/n).write_bytes((work/n).read_bytes())
+    # Leave validated sources in their private staging directory. The caller
+    # promotes them only after checking all previous coverage requirements.
     return {"status":"prepared","functions_before":len(prior["functions"]),
             "functions_after":len(emitted),"sampled_pcs":len(proof["pcs"]),
             "segments":segments,"span":max(b for a,b in segments)-BASE}

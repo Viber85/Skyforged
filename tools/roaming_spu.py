@@ -161,18 +161,21 @@ def prepare(upstream,port,elf):
                                 if hashlib.sha256(prior_path.read_bytes()).hexdigest()!=old["files"]["image5/lift_report.json"]:
                                     raise ValueError("Prior image 5 report integrity mismatch")
                                 image5_expand.assert_preserved(json.loads(prior_path.read_text()),
-                                    json.loads((dest/"lift_report.json").read_text()),coverage_segments)
-                            segments=extension["segments"]
-                            span=extension["span"]
-                            raw=data[proof5["offset"]:proof5["offset"]+proof5["size"]]
-                            size=proof5["size"]
+                                    json.loads((temp/"image5_expansion"/"lift_report.json").read_text()),coverage_segments)
                         except (OSError,ValueError,RuntimeError,KeyError,subprocess.SubprocessError) as error:
-                            # attempt writes staged output only after all
-                            # validation. If anything was copied, abort rather
-                            # than pair expanded code with the old registry.
-                            if old_expanded or (temp/"image5_expansion"/"lift_report.json").is_file() and json.loads((dest/"lift_report.json").read_text())!=lift:
+                            if old_expanded:
                                 raise
                             extension={"status":"rejected","reason":str(error)[:250]}
+                    if extension["status"]=="prepared":
+                        # Promotion is outside the recovery block. A failed
+                        # write aborts the whole staged build; it must never
+                        # register a mix of old and expanded generated files.
+                        for n in ("spu_recomp.c","spu_recomp.h","lift_report.json"):
+                            (dest/n).write_bytes((temp/"image5_expansion"/n).read_bytes())
+                        segments=extension["segments"]
+                        span=extension["span"]
+                        raw=data[proof5["offset"]:proof5["offset"]+proof5["size"]]
+                        size=proof5["size"]
                     manifest["image5_extension"]=extension
                     print("Image 5 extension: "+json.dumps(extension),flush=True)
                 verified=sum(b-a for a,b in segments)
