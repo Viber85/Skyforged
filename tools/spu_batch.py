@@ -10,8 +10,9 @@ from spu_signature_scan import load_segments, analyze
 from spu_event_patch import write_if_changed
 import hot_spu_region
 import spu_auto_regions as auto
+import spu_resident_evidence as resident
 
-PROFILE="verified-discovery-batch-v5-auto"
+PROFILE="verified-discovery-batch-v6-resident"
 BASE=0x4000
 REGIONS=((8,0x100D3C80,0x1D220),(9,0x100F0F00,0x2890),
          (10,0x100FD580,0x1D1A0),(11,0x1011A780,0x1CA0),
@@ -59,13 +60,19 @@ def evidence(data,run,automatic=None):
                 row["pcs"].update(found["pcs"])
                 row["sessions"]+=1
         correlated=analyze(data,lines).get("pc_correlations",[])
+        owners=resident.collect(lines)
         unique={(r["image"],int(r["entry"],16)):int(r["candidate_deltas"][0],16)
                 for r in report["entries"] if r["status"]=="unique_candidate"}
-        for p in plans.values():
+        for image,p in plans.items():
             ea,size,off=p["ea"],p["size"],p["off"]
             if not complete_transfer(lines,ea,size):
                 continue
             raw=data[off:off+size]
+            roots,observed=resident.matched(owners,image,ea,raw)
+            p["entries"].update(roots)
+            p["pcs"].update(observed)
+            p.setdefault("resident_entries",set()).update(roots)
+            p.setdefault("resident_pcs",set()).update(observed)
             for line in lines:
                 m=SAMPLE.search(line)
                 if not m or int(m[1])!=4:
@@ -144,7 +151,9 @@ def prepare(upstream,port,elf):
         entries=sorted(p["entries"])
         pcs=sorted(p["pcs"])
         raw=data[p["off"]:p["off"]+size]
-        row.update(observed_entries=[hex(x) for x in entries],sampled_pcs=len(pcs))
+        row.update(observed_entries=[hex(x) for x in entries],sampled_pcs=len(pcs),
+                   resident_entries=[hex(x) for x in sorted(p.get("resident_entries",()))],
+                   resident_sampled_pcs=len(p.get("resident_pcs",())))
         manifest={"profile":PROFILE,"sha256":hashlib.sha256(raw).hexdigest(),
                   "entries":entries,"pcs":pcs}
         dest=target/f"image{image}"
@@ -156,7 +165,7 @@ def prepare(upstream,port,elf):
         try:
             old=json.loads((dest/"manifest.json").read_text())
             old_input=old.get("input",{})
-            intact=(old_input.get("profile") in ("verified-discovery-batch-v1","verified-discovery-batch-v2","verified-discovery-batch-v3","verified-discovery-batch-v4",PROFILE)
+            intact=(old_input.get("profile") in ("verified-discovery-batch-v1","verified-discovery-batch-v2","verified-discovery-batch-v3","verified-discovery-batch-v4","verified-discovery-batch-v5-auto",PROFILE)
                     and old_input.get("sha256")==manifest["sha256"]
                     and all((dest/n).is_file() and hashlib.sha256((dest/n).read_bytes()).hexdigest()
                             ==old.get("files",{}).get(n) for n in files))

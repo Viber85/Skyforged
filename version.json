@@ -1,5 +1,5 @@
 {
-  "version": "0.0.60",
+  "version": "0.0.61",
   "impact": "runtime",
-  "notes": "Conservative image 5 tail expansion from complete same-session DMA chain, unique matching local entry/PC signatures and matching adjacent residency/PC samples. Follow observed tail control flow only, retain old dispatch starts and coverage, reject new unsupported instructions. Verify original prefix plus newly lifted segments at runtime. Keep previous 0.0.59 executable; renderer unchanged. No PPU relift; optimized incremental build required."
+  "notes": "Resolve ambiguous hot SPU signatures in existing batch images using verified resident-owner evidence, agreeing adjacent policy/origin records, exact local entry signature and instruction word, and complete same-session DMA transfer. Preserve previous native coverage and retain 0.0.60 executable. Prioritize observed remaining interpreter hot paths in images 8–15; legacy image 7 and renderer unchanged. No PPU relift; optimized incremental build required."
 }
