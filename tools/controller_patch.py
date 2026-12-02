@@ -9,7 +9,7 @@ def transform(src):
     anchor="static void pad_poll_backend(void)\n{"
     src=once(src,anchor,HELPER+"\n"+anchor)
     src=once(src,"    pad_poll_sdl2();\n#endif\n    if (!s_host_state[0].connected) pad_poll_keyboard();",
-        "    if (s_sdl_inited) pad_poll_sdl2();\n#endif\n#if defined(__linux__) && PAD_BACKEND_SDL2\n    sky_ev_poll();\n#endif\n    sky_pad_observe();\n    if (!s_host_state[0].connected) pad_poll_keyboard();")
+        "    if (s_sdl_inited) pad_poll_sdl2();\n    else for (int p=0;p<PAD_MAX_HOST_PORTS;++p) pad_host_release(&s_host_state[p]);\n#endif\n#if defined(__linux__) && PAD_BACKEND_SDL2\n    sky_ev_poll();\n#endif\n    sky_pad_observe();\n    if (!s_host_state[0].connected) pad_poll_keyboard();")
     src=once(src,"    pad_shutdown_backend();\n    pad_unlock();",
         "#if defined(__linux__) && PAD_BACKEND_SDL2\n    sky_ev_close();\n#endif\n    pad_shutdown_backend();\n    pad_unlock();")
     src=once(src,'        SDL_SetHint(SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS, "0");',
