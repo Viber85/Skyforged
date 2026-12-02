@@ -104,7 +104,13 @@ EXPECTED.update({("vulkan","fence_wait"):1,("vulkan","command_record"):32})
 def summarize(lines,elapsed_seconds=None):
     last={}
     rejected=0
+    vertex_fast=None
     for line in lines:
+        match=re.search(r"\[sky-vertex-fast\] draws=(\d+) remaps_skipped=(\d+) bulk_arrays=(\d+)",line)
+        if match:
+            a,b,c=map(int,match.groups())
+            if b<=a and c<=a and (vertex_fast is None or a>=vertex_fast["draws"]):
+                vertex_fast={"draws":a,"remaps_skipped":b,"bulk_arrays":c,"note":"Latest periodic counters; final partial interval may be missing."}
         if "[sky-rsx-perf]" not in line:
             continue
         m=ROW.search(line)
@@ -142,4 +148,5 @@ def summarize(lines,elapsed_seconds=None):
             estimate_warning='Short-scope timing overhead or implausible extrapolation; use counts and measured samples only' if unreliable else None))
     return {"schema":1,"profile":PROFILE,"status":"observed" if result else "not_observed",
             "stages":result,"thread_stage_rows":len(last),"rejected_rows":rejected,
+            "vertex_fast":vertex_fast,
             "note":"Latest cumulative snapshots; last partial interval may be missing. Scopes overlap. CPU time is host thread execution; wall minus CPU includes descheduling and waits, not GPU-only time. Estimates extrapolate deterministic samples, not exact totals."}

@@ -1,5 +1,5 @@
 {
-  "version": "0.0.63",
+  "version": "0.0.64",
   "impact": "runtime",
-  "notes": "Targeted opt-in color attachment retirement experiment after 0.0.62 profiler identified repeated format/size churn. Transfer old color images, child views and cached framebuffers to a bounded deferred destruction queue (8 images, 64 MiB image allocations, 64 views, 512 framebuffers), invalidate logical cache immediately, destroy in dependency order after batch fence and present wait. Fresh target initialization unchanged. No physical image reuse or guest-content aliasing. Keep identical RSX profiling setup, mark unreliable method timing extrapolation unavailable. Retain prior runtime. No SPU changes or PPU relift; incremental build required."
+  "notes": "Opt-in vertex preparation fast path on the same batch512/color-init/color-retirement/profiling configuration as 0.0.63. Initialize only shader-used attributes in a dedicated draw-engine plan; reserve and populate sequential array references in bulk; skip remap hashing for a single non-indexed non-inline array range where keys are unique. Preserve all guest-memory reads, inline packing, indexed and multi-range remapping and original fallback. Periodic activation counters in RSX profile. No cross-draw vertex cache, no SPU or Vulkan ordering changes. Retain previous runtime; incremental optimized build required."
 }
