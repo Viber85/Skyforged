@@ -1,4 +1,4 @@
-# AutoBench 0.0.66 (experimental)
+# AutoBench 0.0.67 (experimental)
 
 Update the launcher. Select the existing completed lift and decrypted EBOOT.
 If the optimized runtime was not already built with 0.0.64's vertex patch,
@@ -33,3 +33,5 @@ a statistically significant speedup. The benchmark does not reset save data,
 control GPU temperature, or guarantee equivalent scenes.
 
 Test fixtures are in tests/test_autobench.py. Target execution remains unverified.
+
+0.0.67 queues one experimental Cross press at the first positive display FPS sample at least 10 seconds after the first observed positive display sample. Manual input or a pending command takes precedence. The same mechanism runs in both arms. No screen recognition or repeated presses. The report records timing and admission; admission does not prove that the screen advanced. If needed, use Controllers / Cross manually. No runtime rebuild required.
