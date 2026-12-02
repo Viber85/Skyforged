@@ -9,8 +9,9 @@ from spu_discovery import collect, SAMPLE, DMA
 from spu_signature_scan import load_segments, analyze
 from spu_event_patch import write_if_changed
 import hot_spu_region
+import spu_auto_regions as auto
 
-PROFILE="verified-discovery-batch-v4"
+PROFILE="verified-discovery-batch-v5-auto"
 BASE=0x4000
 REGIONS=((8,0x100D3C80,0x1D220),(9,0x100F0F00,0x2890),
          (10,0x100FD580,0x1D1A0),(11,0x1011A780,0x1CA0),
@@ -33,9 +34,10 @@ def complete_transfer(lines,ea,size):
         end=max(end,b)
     return end==BASE+size
 
-def evidence(data,run):
+def evidence(data,run,automatic=None):
     segments=load_segments(data)
     plans={}
+    known=(*auto.LEGACY,*((ea,size) for _,ea,size in REGIONS))
     for image,ea,size in REGIONS:
         offsets={pos+ea-va for pos,va,n in segments if va<=ea and ea+size<=va+n}
         if len(offsets)==1:
@@ -50,6 +52,12 @@ def evidence(data,run):
             continue
         report=collect(data,lines,include_pairs=True)
         pairs=set(map(tuple,report["unique_pairs"]))
+        if automatic is not None:
+            for key,found in auto.collect_session(data,segments,lines,pairs,known).items():
+                row=automatic.setdefault(key,dict(found,entries=set(),pcs=set(),sessions=0))
+                row["entries"].update(found["entries"])
+                row["pcs"].update(found["pcs"])
+                row["sessions"]+=1
         correlated=analyze(data,lines).get("pc_correlations",[])
         unique={(r["image"],int(r["entry"],16)):int(r["candidate_deltas"][0],16)
                 for r in report["entries"] if r["status"]=="unique_candidate"}
@@ -96,9 +104,26 @@ def prepare(upstream,port,elf):
     from boot_probe import verified_elf
     from roaming_spu import coverage_segments
     _,data=verified_elf(elf)
-    plans=evidence(data,port.parent)
+    automatic={}
+    plans=evidence(data,port.parent,automatic)
     target=port/"sky_batch_spu"
     target.mkdir(parents=True,exist_ok=True)
+    ledger=target/"automatic_regions.json"
+    previous=[]
+    if ledger.exists():
+        saved=json.loads(ledger.read_text())
+        if saved.get("schema")!=1:
+            raise ValueError("Unsupported automatic SPU registry")
+        previous=[tuple(r) for r in saved["regions"]]
+        if any(len(r)!=3 or any(type(x) is not int for x in r) for r in previous):
+            raise ValueError("Invalid automatic SPU registry")
+    known=(*auto.LEGACY,*((ea,size) for _,ea,size in REGIONS))
+    selected=auto.select(automatic,previous,known)
+    for image,ea,size in selected:
+        plans[image]=automatic[(ea,size)]
+    regions=(*REGIONS,*selected)
+    prior_ids={r[0] for r in previous}
+    print(f"Automatic SPU discovery: {len(automatic)} new-region candidates; {len(selected)} selected ({len(previous)} previously accepted)",flush=True)
     sys.path.insert(0,str(upstream/"tools"))
     from build_spu_workloads import debase_includes
     from spu_lifter import SPULifter,disassemble_spu
@@ -107,10 +132,13 @@ def prepare(upstream,port,elf):
     calls=[]
     sources=[]
     results=[]
-    for image,ea,size in REGIONS:
+    for image,ea,size in regions:
         p=plans.get(image)
         row={"image":image,"source_ea":hex(ea),"size":size,"status":"insufficient_evidence"}
         results.append(row)
+        if image>=auto.FIRST_ID:
+            row["automatic"]=True
+            row["evidence_sessions"]=p.get("sessions",0) if p else 0
         if not p or len(p["entries"])<2 or len(p["pcs"])<2:
             continue
         entries=sorted(p["entries"])
@@ -128,7 +156,7 @@ def prepare(upstream,port,elf):
         try:
             old=json.loads((dest/"manifest.json").read_text())
             old_input=old.get("input",{})
-            intact=(old_input.get("profile") in ("verified-discovery-batch-v1","verified-discovery-batch-v2","verified-discovery-batch-v3",PROFILE)
+            intact=(old_input.get("profile") in ("verified-discovery-batch-v1","verified-discovery-batch-v2","verified-discovery-batch-v3","verified-discovery-batch-v4",PROFILE)
                     and old_input.get("sha256")==manifest["sha256"]
                     and all((dest/n).is_file() and hashlib.sha256((dest/n).read_bytes()).hexdigest()
                             ==old.get("files",{}).get(n) for n in files))
@@ -220,6 +248,8 @@ def prepare(upstream,port,elf):
                            functions=len(emitted),cache_reused=True,expansion_rejected=reason)
                 print(f"SPU batch image {image}: prior validated lift retained; {reason}",flush=True)
             except (OSError,ValueError,RuntimeError,KeyError):
+                if image in prior_ids:
+                    raise ValueError(f"Cannot retain prior automatic SPU image {image}: {reason}")
                 row.update(status="skipped",reason=reason)
                 print(f"SPU batch image {image} skipped: {reason}",flush=True)
                 continue
@@ -235,6 +265,9 @@ def prepare(upstream,port,elf):
                   f"    {prefix}spu_recomp_register();",
                   f"    int ok{image}=spu_overlay_register_verified_region(0x{ea:X}u,0x4000u,0x{span:X}u,{image},seg{image},{len(segments)});",
                   f'    fprintf(stderr,"[sky-roaming] image={image} source=0x{ea:X} span=0x{span:X} verified_bytes={verified} registered=%d\\n",ok{image});']
+    accepted={r["image"] for r in results if r["status"]=="prepared"}
+    if not prior_ids.issubset(accepted):
+        raise ValueError("Automatic SPU expansion would remove a previously accepted module")
     registry += ["__attribute__((constructor)) static void register_batch(void) {",
                  '    if (getenv("SKY_BATCH_OFF") || getenv("SKY_ROAMING_OFF")) return;']+calls+["    spu_begin_image(0);","}"]
     write_if_changed(target/"registry.c","\n".join(registry)+"\n")
@@ -252,4 +285,11 @@ def prepare(upstream,port,elf):
         write_if_changed(main,original+include)
     elif include.strip() not in original:
         raise ValueError("Unexpected batch CMake marker")
-    return {"profile":PROFILE,"modules":results,"prepared":sum(r["status"]=="prepared" for r in results)}
+    write_if_changed(ledger,json.dumps({"schema":1,"regions":[r for r in selected if r[0] in accepted]},indent=2)+"\n")
+    candidates=[{"source_ea":hex(p["ea"]),"size":p["size"],"matched_entries":len(p["entries"]),
+                 "matched_pcs":len(p["pcs"]),"sessions":p["sessions"]}
+                for p in sorted(automatic.values(),key=lambda p:(-len(p["pcs"]),p["ea"]))]
+    return {"profile":PROFILE,"modules":results,"prepared":len(accepted),
+            "automatic":{"candidate_count":len(candidates),"candidates":candidates[:128],
+                         "selected":len(selected),"prepared":sum(i>=auto.FIRST_ID for i in accepted),
+                         "new_prepared":sum(i>=auto.FIRST_ID and i not in prior_ids for i in accepted)}}

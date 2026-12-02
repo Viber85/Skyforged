@@ -1,5 +1,5 @@
 {
-  "version": "0.0.58",
-  "impact": "launcher",
-  "notes": "Resume native SPU coverage development with fast SPU discovery: batch 512, color-target init batching, low latency, discovery and policy traces, CPU sampling. No texture retirement or other presentation experiments. Existing optimized runtime can capture evidence without rebuilding. Expand image 7 with independently matched local discovery pairs and complete same-session DMA proof; seed previously verified dispatch starts when expanding images 8–15 while retaining strict fallback checks. Build optimized runtime after capture to use new evidence; no PPU relift."
+  "version": "0.0.59",
+  "impact": "runtime",
+  "notes": "Automatic discovery of previously unknown fixed-base SPU images from complete observed DMA chains and independent exact local entry/PC matches. Rank by matched PC coverage, limit to four new images and 512 KiB per build, preserve stable IDs and existing regions, verify all generated coverage and runtime code bytes, keep prior optimized executable. Reject ambiguous/overlapping ranges; known image 5 expansion remains separate. Discovery limits unchanged until saturation observed. No PPU relift; renderer unchanged."
 }

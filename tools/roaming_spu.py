@@ -203,8 +203,8 @@ def trace_residency(src):
     src=once(src,
         "        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;",
         """        *state = match ? SPU_OVERLAY_VERIFIED : SPU_OVERLAY_REJECTED;
-        if (ctx->resident_code[slot].image_id >= 5 && ctx->resident_code[slot].image_id <= 15) {
-            static unsigned sky_checks[11][2];
+        if (ctx->resident_code[slot].image_id >= 5 && ctx->resident_code[slot].image_id <= 47) {
+            static unsigned sky_checks[43][2];
             unsigned k = match ? 0u : 1u;
             unsigned j = (unsigned)ctx->resident_code[slot].image_id - 5u;
             if (__atomic_fetch_add(&sky_checks[j][k], 1, __ATOMIC_RELAXED) < 16) {
@@ -232,8 +232,8 @@ def trace_residency(src):
         """            if (!canon) {
                 int image = ctx->resident_code[slot].image_id;
                 spu_lifted_fn fn = (spu_lifted_fn)spu_lookup_memoized(lsa, image);
-                if (fn && (image >= 5 && image <= 15)) {
-                    static unsigned sky_hits[11];
+                if (fn && (image >= 5 && image <= 47)) {
+                    static unsigned sky_hits[43];
                     if (__atomic_fetch_add(&sky_hits[image-5], 1, __ATOMIC_RELAXED) < 16)
                         fprintf(stderr, "[sky-roaming] resolve image=%d pc=0x%05X\\n", image, lsa);
                 }
