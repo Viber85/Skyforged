@@ -12,7 +12,7 @@ class StartupConfirm:
 
     def observe(self, elapsed, display_fps=None, manual=False, admitted_mask=None):
         if admitted_mask is not None and self.state == "sent":
-            if admitted_mask.lower().split()[0] in ("0x4000", "4000"):
+            if admitted_mask.lower().split()[:1] in (["0x4000"], ["4000"]):
                 self.admitted = True
         if self.state not in ("waiting_for_display", "waiting_for_delay"):
             return
@@ -27,10 +27,10 @@ class StartupConfirm:
         if elapsed - self.first_display_s < self.delay:
             return
         # A pending virtual command takes precedence over automation.
-        if self.path.stat().st_size:
-            self.state = "manual_input_pending"
-            return
         try:
+            if self.path.stat().st_size:
+                self.state = "manual_input_pending"
+                return
             virtual_pad.send(self.path, "cross")
         except (OSError, ValueError):
             self.state = "send_failed"
