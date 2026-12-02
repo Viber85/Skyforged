@@ -79,6 +79,7 @@ def collect(folder, seconds, arm, rc):
             "display_observed": display_observed, "swapchain_observed": bool(status.get("swapchain")),
             "virtual_pad_enabled": bool(status.get("input", {}).get("virtual_enabled")),
             "virtual_pad_presses": len(status.get("input", {}).get("admitted_presses", [])),
+            "startup_confirm": status.get("input", {}).get("startup_confirm"),
             "trace_status": timeline.get("status"), "trace_dropped": timeline.get("dropped"),
             "vertex_fast": vertex, "metrics": metrics,
             "scene_verified": False}
@@ -112,7 +113,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file):
     out.mkdir(mode=0o700)
     summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
                "driver": driver, "engine": "dispatch", "runtime": "optimized",
-               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; manual virtual controller available; no replay or scene verification. FPS samples are not per-frame measurements. No automatic winner.",
+               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; one-shot experimental startup Cross; manual virtual controller available; no replay or scene verification. FPS samples are not per-frame measurements. No automatic winner.",
                "runs": [], "comparison": {}}
     def save():
         summary["comparison"] = comparison(summary["runs"])
@@ -130,7 +131,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file):
                 cmd = [sys.executable, str(TOOLS / "boot_probe.py"), "boot-assets", str(run),
                        "--elf", str(elf), "--seconds", str(seconds), "--driver", driver,
                        "--engine", "dispatch", "--variant", "optimized", "--real-admission",
-                       "--pad-file", str(pad_file), MODES[arm]]
+                       "--pad-file", str(pad_file), "--auto-confirm-startup", MODES[arm]]
                 # Same process group as launcher so its existing Cancel stops both processes.
                 rc = subprocess.run(cmd, check=False).returncode
                 new = [p for p in run.glob("boot-*") if p.is_dir() and p.name not in before]
