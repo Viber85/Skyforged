@@ -25,7 +25,7 @@ class Window(QMainWindow):
         self.status=QLabel("Starting…"); right.addWidget(self.status)
         self.stack=QStackedWidget(); right.addWidget(self.stack,1)
         self.pages={}
-        for name in ("Overview","Game files","Recompiler","Runtime","Controllers","SPU Discovery","Diagnostics","Settings"):
+        for name in ("Overview","Game files","Recompiler","Runtime","AutoBench","Controllers","SPU Discovery","Diagnostics","Settings"):
             nav.addItem(name); page=QWidget(); form=QVBoxLayout(page); form.setAlignment(Qt.AlignTop)
             scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setWidget(page)
             self.stack.addWidget(scroll); self.pages[name]=form
@@ -48,6 +48,10 @@ class Window(QMainWindow):
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
         self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("DMA source capture + real SPURS","dma-source"),("Performance test (real SPURS)","performance-test"),("Low latency test (real SPURS)","low-latency-test"),("Frame timeline (100–120 s)","timeline-test"),("RSX batch 512 + flush profile","rsx-batch-test"),("RSX batch 1024 + flush profile","rsx-batch-1024-test"),("Vertex preparation fast path (experimental)","rsx-vertex-test"),("Color attachment retirement (experimental)","rsx-color-retire-test"),("RSX performance profiler","rsx-profiler"),("Fast SPU discovery (batched renderer)","fast-spu-discovery"),("RSX deferred texture release (experimental)","rsx-texture-retire-test"),("RSX color target init batching (experimental)","rsx-color-init-test"),("RSX color snapshot batching (experimental)","rsx-snapshot-batch-test"),("RSX direct present test (experimental)","rsx-direct-test"),("RSX present thread test (experimental)","rsx-present-thread-test")],"quiet-stall")
         for label,action in (("Configure native runtime","runtime-configure"),("Build native runtime","runtime-build"),("Build policy runtime","policy-build"),("Build optimized runtime (O1)","optimized-build"),("Empty boot test","boot-empty"),("Boot test with assets","boot-assets"),("Launch game","launch-game"),("Extract observed SPU workload","extract-workload")): self.button(p,label,action)
+        p=self.pages["AutoBench"]; info=QLabel("Vertex A/B: same optimized binary, color retirement versus vertex fast. Choose a completed lift and 180 or 300 s in Runtime. Dispatch / real SPURS are selected automatically. No input replay or scene verification yet. Results stay local."); info.setWordWrap(True); p.addWidget(info)
+        self.button(p,"Run A/B (2 boots)","autobench")
+        self.button(p,"Run repeated A/B (6 boots)","autobench-repeat")
+        self.button(p,"Open results","open")
         p=self.pages["Controllers"]; self.button(p,"Detect & test controller","controller-test"); self.button(p,"Test vibration","controller-rumble"); self.button(p,"Test controller in game (300 s)","rsx-batch-test"); self.padinfo=QLabel(); p.addWidget(self.padinfo); grid=QGridLayout(); p.addLayout(grid); self.pads=[]
         for i,k in enumerate(("up","down","left","right","cross","circle","square","triangle","start","select","l1","r1","l2","r2","l3","r3")):
             btn=QPushButton(k.title()); btn.clicked.connect(lambda checked=False,k=k:self.post("pad-press",button=k)); grid.addWidget(btn,i//4,i%4); self.pads.append(btn)
