@@ -1,5 +1,5 @@
 {
-  "version": "0.0.66",
+  "version": "0.0.67",
   "impact": "launcher",
-  "notes": "AutoBench parity fix: provide the same virtual PAD_FILE as ordinary boot tests, enable launcher controller presses during each arm, clear pending commands before the next boot. Record input and display evidence, reject missing swapchain or positive display samples. No native rebuild. Black-screen root cause still requires target confirmation."
+  "notes": "AutoBench experimental startup confirmation: queue one virtual Cross after observed positive display FPS for a 10-second delay; manual input takes precedence. Record send timing and PAD_FILE admission in boot and suite reports. No screen recognition, no repeated presses, no runtime rebuild. Timing requires target validation."
 }
