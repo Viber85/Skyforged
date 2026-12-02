@@ -1,5 +1,5 @@
 {
-  "version": "0.0.52",
+  "version": "0.0.53",
   "impact": "launcher",
-  "notes": "Add an isolated experimental RSX direct-present test on top of verified draw batching and 50 us low-latency profile. Preserve normal launch and controller backend. Compare guest flip intervals in the existing 100–120 s frame timeline; upstream direct path does not update standard FPS counters. Export requested settings and presentation errors without claiming activation from settings alone. No rebuild needed."
+  "notes": "Add isolated Vulkan present-thread test (3 staging slots, 5-second counter reports) with verified draw batching and low-latency profile, direct present disabled. Record real activation, staged/presented/dropped/failure counters and stage/acquire/blit timing; retain ordinary launch profile and controller backend. No rebuild needed."
 }

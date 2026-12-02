@@ -191,7 +191,11 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False):
+    if direct_present and present_thread:
+        raise ValueError('Choose a single presentation experiment')
+    if present_thread:
+        rsx_batch=True
     if direct_present:
         rsx_batch=True
     if rsx_batch:
@@ -299,7 +303,9 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Launch profile: draw batching + low latency",flush=True)
     frame_timeline.configure(env,out/"frame_timeline.txt",timeline_test)
     if timeline_test:
-        rsx_batch_test.configure(env,rsx_batch,direct=direct_present)
+        rsx_batch_test.configure(env,rsx_batch,direct=direct_present,present_thread=present_thread)
+        if present_thread:
+            print("Present thread requested: depth 3; check displayed/dropped counters in addition to guest flips.",flush=True)
         if direct_present:
             print('Direct present requested; use guest flip intervals in Frame Timeline for comparison. Standard FPS counters may be absent.',flush=True)
         print("Vulkan draw batching: "+("requested (512 max)" if rsx_batch else "disabled control"),flush=True)
@@ -505,7 +511,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -517,7 +523,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if timeline_test or fast_launch:
         try:
             with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
-                summary["rsx_batch"]=rsx_batch_test.summarize(lines,rsx_batch or fast_launch,direct=direct_present)
+                summary["rsx_batch"]=rsx_batch_test.summarize(lines,rsx_batch or fast_launch,direct=direct_present,present_thread=present_thread)
             print("RSX batch: "+json.dumps(summary["rsx_batch"]),flush=True)
         except OSError as error:
             summary["rsx_batch"]={"requested":rsx_batch or fast_launch,"activation":"unavailable","reason":str(error)[:240]}
@@ -585,6 +591,7 @@ def main():
     parser.add_argument("--timeline-test", action="store_true")
     parser.add_argument("--rsx-batch-test", action="store_true")
     parser.add_argument("--rsx-direct-test", action="store_true")
+    parser.add_argument("--rsx-present-thread-test", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -597,7 +604,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 

@@ -37,3 +37,21 @@ class RSXBatchTests(unittest.TestCase):
         self.assertEqual(env["PS3RECOMP_VK_DIRECT_PRESENT"],"0")
         with self.assertRaises(ValueError):
             configure(env,False,direct=True)
+
+    def test_present_thread_isolated_and_counters(self):
+        env={}
+        configure(env,True,present_thread=True)
+        self.assertEqual(env["VK_DRAW_BATCH"],"1")
+        self.assertEqual(env["PS3RECOMP_VK_DIRECT_PRESENT"],"0")
+        self.assertEqual(env["PS3RECOMP_RSX_PRESENT_THREAD"],"1")
+        self.assertEqual(env["PS3RECOMP_RSX_PRESENT_THREAD_DEPTH"],"3")
+        result=summarize(["[rsx present-thread] on: 3 staging slots; presents leave the presenting thread",
+                          "[rsx present-thread] final staged=100 presented=94 dropped=3 stage_failed=1 show_failed=2 discarded=0 ring_max=3/3 stage_ms avg=0.100 max=0.300 acquire_ms avg=2.000 max=9.000 blit_ms avg=0.500 max=1.500"],True,present_thread=True)
+        self.assertEqual(result["present_thread_activation"],"confirmed")
+        self.assertEqual(result["present_thread_stats"]["presented"],94)
+        self.assertEqual(result["present_thread_stats"]["dropped"],3)
+        self.assertTrue(result["present_thread_stats"]["final"])
+        configure(env,True)
+        self.assertEqual(env["PS3RECOMP_RSX_PRESENT_THREAD"],"0")
+        with self.assertRaises(ValueError):
+            configure(env,True,direct=True,present_thread=True)
