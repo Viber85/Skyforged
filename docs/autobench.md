@@ -1,0 +1,37 @@
+# AutoBench 0.0.65 (experimental)
+
+Update the launcher. Select the existing completed lift and decrypted EBOOT.
+If the optimized runtime was not already built with 0.0.64's vertex patch,
+run Build optimized runtime (O1) once. Do not regenerate the lift or copy assets again.
+
+In Runtime, select 180 or 300 seconds, X11 recommended. In AutoBench, click
+Run A/B (2 boots) for a pilot, or Run repeated A/B (6 boots) for three pairs.
+The runner uses the same optimized binary, Dispatch, real SPURS and the same
+color-retirement/profiling configuration. Control disables the vertex fast path;
+candidate enables it. Repeated pairs alternate order. No runtime source changes
+are introduced by AutoBench.
+
+Keep power, TDP, resolution and game state constant; do not use the handheld for
+other tasks. Both arms share the existing asset workspace and caches. If a
+screen needs confirmation, use the physical controller in the same manner for
+each boot. Automatic input replay and scene verification are not implemented.
+A timed exit is not proof of gameplay or comparable scenes. No automatic rollback.
+
+Each suite saves a separate local autobench-*/autobench_report.json and
+autobench_report.zip within the selected lift. Open results to locate the folder.
+Each underlying boot still creates its own boot directory. The regular latest
+boot ZIP continues to refer only to the last boot. AutoBench ZIP contains only
+the aggregate JSON, no game files, raw logs or generated code. Review before sharing.
+It never uploads anything. Cancel uses the launcher's existing process-group
+termination; an interrupted run may leave a running-state JSON without final ZIP.
+
+Comparison includes host/guest FPS sample medians during boot elapsed seconds
+100–120 (not per-frame FPS), traced guest flip and host present median interval
+only when the trace has no dropped spans, sampled vertex preparation and fence
+timing, and vertex activation counters. Trace timing uses a separate runtime-relative
+clock. Missing metrics are null, not zero. Failed/incomplete boots are not
+included in comparisons. Medians across runs are reported without claiming
+a statistically significant speedup. The benchmark does not reset save data,
+control GPU temperature, or guarantee equivalent scenes.
+
+Test fixtures are in tests/test_autobench.py. Target execution remains unverified.
