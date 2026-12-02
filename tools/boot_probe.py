@@ -209,11 +209,11 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if quiet_stall and mode != 'boot-assets':
         raise ValueError('Quiet stall capture requires a timed boot with assets.')
     elf, elf_data = verified_elf(elf)
-    report = json.loads((run / ("optimized_pre_timeline_status.json" if variant == "optimized-pre-timeline" else "optimized_pre_batch2_status.json" if variant == "optimized-pre-batch2" else "optimized_pre_batch_status.json" if variant == "optimized-pre-batch" else "optimized_pre_discovery_status.json" if variant == "optimized-pre-discovery" else "optimized_pre_image7_expansion_status.json" if variant == "optimized-pre-image7-expansion" else "optimized_pre_dma_module_status.json" if variant == "optimized-pre-dma-module" else "optimized_pre_hot_entries_status.json" if variant == "optimized-pre-hot-entries" else "optimized_pre_origin_status.json" if variant == "optimized-pre-origin" else "optimized_pre_performance_status.json" if variant == "optimized-pre-performance" else "optimized_pre_image2_v2_status.json" if variant == "optimized-pre-image2-v2" else "optimized_pre_code_boundary_status.json" if variant == "optimized-pre-boundary" else "optimized_pre_image2_entry_status.json" if variant == "optimized-pre-image2" else "optimized_pre_roaming_status.json" if variant == "optimized-pre-roaming" else "optimized_pre_policy_trace_status.json" if variant == "optimized-pre-policy" else "optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
+    report = json.loads((run / ("optimized_pre_controller_status.json" if variant == "optimized-pre-controller" else "optimized_pre_timeline_status.json" if variant == "optimized-pre-timeline" else "optimized_pre_batch2_status.json" if variant == "optimized-pre-batch2" else "optimized_pre_batch_status.json" if variant == "optimized-pre-batch" else "optimized_pre_discovery_status.json" if variant == "optimized-pre-discovery" else "optimized_pre_image7_expansion_status.json" if variant == "optimized-pre-image7-expansion" else "optimized_pre_dma_module_status.json" if variant == "optimized-pre-dma-module" else "optimized_pre_hot_entries_status.json" if variant == "optimized-pre-hot-entries" else "optimized_pre_origin_status.json" if variant == "optimized-pre-origin" else "optimized_pre_performance_status.json" if variant == "optimized-pre-performance" else "optimized_pre_image2_v2_status.json" if variant == "optimized-pre-image2-v2" else "optimized_pre_code_boundary_status.json" if variant == "optimized-pre-boundary" else "optimized_pre_image2_entry_status.json" if variant == "optimized-pre-image2" else "optimized_pre_roaming_status.json" if variant == "optimized-pre-roaming" else "optimized_pre_policy_trace_status.json" if variant == "optimized-pre-policy" else "optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance","optimized-pre-origin","optimized-pre-hot-entries","optimized-pre-dma-module","optimized-pre-image7-expansion","optimized-pre-discovery","optimized-pre-batch","optimized-pre-batch2","optimized-pre-timeline") else "runtime_build_policy" if variant == "policy" else "runtime_build")
-    binary = build_dir / ("MyGameRecomp.pre-timeline" if variant == "optimized-pre-timeline" else "MyGameRecomp.pre-batch2" if variant == "optimized-pre-batch2" else "MyGameRecomp.pre-batch" if variant == "optimized-pre-batch" else "MyGameRecomp.pre-discovery" if variant == "optimized-pre-discovery" else "MyGameRecomp.pre-image7-expansion" if variant == "optimized-pre-image7-expansion" else "MyGameRecomp.pre-dma-module" if variant == "optimized-pre-dma-module" else "MyGameRecomp.pre-hot-entries" if variant == "optimized-pre-hot-entries" else "MyGameRecomp.pre-origin" if variant == "optimized-pre-origin" else "MyGameRecomp.pre-performance" if variant == "optimized-pre-performance" else "MyGameRecomp.pre-image2-v2" if variant == "optimized-pre-image2-v2" else "MyGameRecomp.pre-code-boundary" if variant == "optimized-pre-boundary" else "MyGameRecomp.pre-image2-entry" if variant == "optimized-pre-image2" else "MyGameRecomp.pre-roaming" if variant == "optimized-pre-roaming" else "MyGameRecomp.pre-policy-trace" if variant == "optimized-pre-policy" else "MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
+    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance","optimized-pre-origin","optimized-pre-hot-entries","optimized-pre-dma-module","optimized-pre-image7-expansion","optimized-pre-discovery","optimized-pre-batch","optimized-pre-batch2","optimized-pre-timeline","optimized-pre-controller") else "runtime_build_policy" if variant == "policy" else "runtime_build")
+    binary = build_dir / ("MyGameRecomp.pre-controller" if variant == "optimized-pre-controller" else "MyGameRecomp.pre-timeline" if variant == "optimized-pre-timeline" else "MyGameRecomp.pre-batch2" if variant == "optimized-pre-batch2" else "MyGameRecomp.pre-batch" if variant == "optimized-pre-batch" else "MyGameRecomp.pre-discovery" if variant == "optimized-pre-discovery" else "MyGameRecomp.pre-image7-expansion" if variant == "optimized-pre-image7-expansion" else "MyGameRecomp.pre-dma-module" if variant == "optimized-pre-dma-module" else "MyGameRecomp.pre-hot-entries" if variant == "optimized-pre-hot-entries" else "MyGameRecomp.pre-origin" if variant == "optimized-pre-origin" else "MyGameRecomp.pre-performance" if variant == "optimized-pre-performance" else "MyGameRecomp.pre-image2-v2" if variant == "optimized-pre-image2-v2" else "MyGameRecomp.pre-code-boundary" if variant == "optimized-pre-boundary" else "MyGameRecomp.pre-image2-entry" if variant == "optimized-pre-image2" else "MyGameRecomp.pre-roaming" if variant == "optimized-pre-roaming" else "MyGameRecomp.pre-policy-trace" if variant == "optimized-pre-policy" else "MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
@@ -287,6 +287,14 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env["SKY_ALLOC_TRACE"]="1"
     if quiet_stall or (crash_debug and real_admission and mode == "boot-assets"):
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="300")
+    env["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"]="1"
+    env["SDL_GAMECONTROLLER_USE_BUTTON_LABELS"]="0"
+    env.pop("SKY_EVDEV_OFF",None)
+    fast_launch=mode=="launch-game" and variant=="optimized" and real_admission and engine=="dispatch"
+    if fast_launch:
+        rsx_batch_test.configure(env,True)
+        env["PS3RECOMP_USLEEP_SPIN_US"]="50"
+        print("Launch profile: draw batching + low latency",flush=True)
     frame_timeline.configure(env,out/"frame_timeline.txt",timeline_test)
     if timeline_test:
         rsx_batch_test.configure(env,rsx_batch)
@@ -336,7 +344,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                    pipeline_success_events=0, pipeline_failure_events=0,
                    **shader_build_status(build_dir))
     pipelines = {}
-    input_info = dict(virtual_enabled=pad_file is not None, admitted_presses=[], physical_connections=[], keyboard_fallback_observed=False)
+    input_info = dict(virtual_enabled=pad_file is not None, admitted_presses=[], physical_connections=[], physical_input_observed=False, physical_input_samples=[], detection_messages=[], keyboard_fallback_observed=False)
     milestones = MILESTONES + [("guest programs: on (HLSL -> SPIR-V through glslang)", "Guest shaders initialized")]
     if engine == "dispatch":
         milestones = [(token, label) for token, label in milestones if label != "First RSX draw command"]
@@ -426,8 +434,14 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 truncated = True
             if '[cellPad] PAD_FILE press ' in line and len(input_info['admitted_presses']) < 256:
                 input_info['admitted_presses'].append(line.strip().split('PAD_FILE press ', 1)[1][:20])
-            if '[cellPad] SDL controller ' in line and len(input_info['physical_connections']) < 32:
+            if any(tag in line for tag in ('[cellPad] SDL controller connected','[cellPad] SDL controller reconnected','[cellPad] evdev controller connected')) and len(input_info['physical_connections']) < 32:
                 input_info['physical_connections'].append(line.strip()[:250])
+            if '[cellPad] physical input port 0 ' in line:
+                input_info['physical_input_observed']=True
+                if len(input_info['physical_input_samples'])<32:
+                    input_info['physical_input_samples'].append(line.strip()[:250])
+            if any(tag in line for tag in ('[cellPad] SDL scan:', '[cellPad] SDL unmapped', '[cellPad] SDL initialization failed', '[cellPad] evdev scan:', '[cellPad] SDL controller ')) and len(input_info['detection_messages'])<32:
+                input_info['detection_messages'].append(line.strip()[:250])
             if '[cellPad] keyboard fallback active' in line:
                 input_info['keyboard_fallback_observed'] = True
             observe_shader_line(line, shaders, pipelines)
@@ -496,13 +510,14 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                    shaders=shaders, input=input_info, frame=frame_summary(out / 'frame.ppm'), milestones=sorted(seen),
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
-    if timeline_test:
+    if timeline_test or fast_launch:
         try:
             with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
-                summary["rsx_batch"]=rsx_batch_test.summarize(lines,rsx_batch)
+                summary["rsx_batch"]=rsx_batch_test.summarize(lines,rsx_batch or fast_launch)
             print("RSX batch: "+json.dumps(summary["rsx_batch"]),flush=True)
         except OSError as error:
-            summary["rsx_batch"]={"requested":rsx_batch,"activation":"unavailable","reason":str(error)[:240]}
+            summary["rsx_batch"]={"requested":rsx_batch or fast_launch,"activation":"unavailable","reason":str(error)[:240]}
+    if timeline_test:
         try:
             trace=frame_timeline.summarize(out/"frame_timeline.txt")
         except (OSError,ValueError,RuntimeError) as error:
@@ -555,7 +570,7 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
-    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance","optimized-pre-origin","optimized-pre-hot-entries","optimized-pre-dma-module","optimized-pre-image7-expansion","optimized-pre-discovery","optimized-pre-batch","optimized-pre-batch2","optimized-pre-timeline"], default="baseline")
+    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance","optimized-pre-origin","optimized-pre-hot-entries","optimized-pre-dma-module","optimized-pre-image7-expansion","optimized-pre-discovery","optimized-pre-batch","optimized-pre-batch2","optimized-pre-timeline","optimized-pre-controller"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
     parser.add_argument("--crash-debug", action="store_true")
     parser.add_argument("--real-admission", action="store_true")

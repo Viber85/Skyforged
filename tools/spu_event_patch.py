@@ -243,6 +243,9 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         import roaming_spu
         path="runtime/spu/spu_channels.c"
         replacements[path]=roaming_spu.trace_residency(replacements[path])
+    if gameplay:
+        import controller_patch
+        replacements[controller_patch.SOURCE]=controller_patch.transform((upstream/controller_patch.SOURCE).read_text())
     root = port / "skyforged_event_overlay"
     for p, content in replacements.items():
         write_if_changed(root/p, content)
