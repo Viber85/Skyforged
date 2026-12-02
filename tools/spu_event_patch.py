@@ -222,7 +222,7 @@ def write_if_changed(path, content):
     os.replace(tmp, path)
 
 
-def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=False, policy_trace=False, roaming=False):
+def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=False, policy_trace=False, roaming=False, rsx_profile=False):
     # Compute every replacement before changing the local port.
     from spu_lifecycle_patch import transform as lifecycle_transform
     replacements = {p: transform(p, (upstream/p).read_text()) for p in FILES}
@@ -246,6 +246,9 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
     if gameplay:
         import controller_patch
         replacements[controller_patch.SOURCE]=controller_patch.transform((upstream/controller_patch.SOURCE).read_text())
+    if rsx_profile:
+        import rsx_flush_patch
+        replacements[rsx_flush_patch.SOURCE]=rsx_flush_patch.transform((upstream/rsx_flush_patch.SOURCE).read_text())
     root = port / "skyforged_event_overlay"
     for p, content in replacements.items():
         write_if_changed(root/p, content)

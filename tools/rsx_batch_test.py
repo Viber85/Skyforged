@@ -3,14 +3,19 @@ import re
 ACTIVATION=re.compile(r"draw batching: on \(up to (\d+) draws per submission\)")
 COUNTERS=re.compile(r"draw batching: (\d+) draws in (\d+) submissions")
 
-def configure(env, enabled, direct=False, present_thread=False):
+def configure(env, enabled, direct=False, present_thread=False, max_draws=512, flush_profile=False):
+    if max_draws not in (512,1024):
+        raise ValueError('Unsupported batch limit')
+    if flush_profile and (not enabled or direct or present_thread):
+        raise ValueError('Flush profiling requires ordinary batched rendering')
     if present_thread and (not enabled or direct):
         raise ValueError('Present thread requires batching without direct present')
     if direct and not enabled:
         raise ValueError('Direct-present experiment requires the batching profile')
     # Isolate batching from other optional renderer optimizations.
     env.update(VK_DRAW_BATCH="1" if enabled else "0",
-               VK_DRAW_BATCH_MAX="512",
+               VK_DRAW_BATCH_MAX=str(max_draws),
+               SKY_VK_FLUSH_PROFILE="1" if flush_profile else "0",
                PS3RECOMP_VK_DIRECT_PRESENT="1" if direct else "0",
                PS3RECOMP_RSX_PRESENT_THREAD="1" if present_thread else "0",
                PS3RECOMP_RSX_PRESENT_THREAD_DEPTH="3",
@@ -19,14 +24,31 @@ def configure(env, enabled, direct=False, present_thread=False):
 THREAD_ON=re.compile(r"\[rsx present-thread\] on: (\d+) staging slots")
 THREAD_STATS=re.compile(r"\[rsx present-thread\] (final )?staged=(\d+) presented=(\d+) dropped=(\d+) stage_failed=(\d+) show_failed=(\d+) discarded=(\d+) ring_max=(\d+)/(\d+) stage_ms avg=([\d.]+) max=([\d.]+) acquire_ms avg=([\d.]+) max=([\d.]+) blit_ms avg=([\d.]+) max=([\d.]+)")
 
-def summarize(lines, requested, direct=False, present_thread=False):
-    result={"requested":requested,"max_draws_requested":512,
+FLUSH_ON=re.compile(r"\[sky-vk-flush\] enabled limit=(\d+)")
+FLUSH_ROW=re.compile(r"\[sky-vk-flush\] final=([01]) t=([\d.]+) reason=([a-z_]+) n=(\d+) ops=(\d+) draws=(\d+) submit_us=(\d+) max_us=(\d+) errors=(\d+) max_ops=(\d+) vb=(\d+) ib=(\d+) ub=(\d+) sb=(\d+) sets=(\d+)")
+
+def summarize(lines, requested, direct=False, present_thread=False, max_draws=512, flush_profile=False):
+    flush={"requested":flush_profile,"activation":"not_observed" if flush_profile else "disabled_control"}
+    reasons={}
+    result={"requested":requested,"max_draws_requested":max_draws,
             "activation":"not_observed" if requested else "disabled_control",
             "direct_present_requested":direct,"present_thread_requested":present_thread,
             "present_thread_activation":"not_observed" if present_thread else "disabled_control",
             "direct_present_activation":"not_instrumented" if direct else "disabled_control",
             "direct_submit_errors":0,"swapchain_errors":0}
     for line in lines:
+        if flush_profile:
+            on=FLUSH_ON.search(line)
+            if on:
+                flush.update(activation="confirmed",observed_limit=int(on[1]))
+                reasons.clear()
+            row=FLUSH_ROW.search(line)
+            if row:
+                keys=("count","operations","draws","submit_us","max_submit_us","errors","max_operations","vb_high_water","ib_high_water","ub_high_water","staging_high_water","sets_high_water")
+                values=dict(zip(keys,map(int,row.groups()[3:])))
+                values.update(final=row[1]=="1",t_s=float(row[2]),reason=row[3])
+                reasons[row[3]]=values
+                flush["activation"]="confirmed"
         if present_thread:
             on=THREAD_ON.search(line)
             if on:
@@ -55,4 +77,16 @@ def summarize(lines, requested, direct=False, present_thread=False):
             result.update(reported_draws=int(m[1]),reported_submissions=int(m[2]))
     if result.get("reported_submissions",0)>0:
         result["draws_per_submission"]=round(result["reported_draws"]/result["reported_submissions"],2)
+    if reasons:
+        rows=sorted(reasons.values(),key=lambda x:-x["submit_us"])
+        flush.update(reasons=rows,flushes=sum(r["count"] for r in rows),
+                     operations=sum(r["operations"] for r in rows),
+                     draws=sum(r["draws"] for r in rows),
+                     submit_wait_ms=round(sum(r["submit_us"] for r in rows)/1000,3),
+                     errors=sum(r["errors"] for r in rows),
+                     final=all(r["final"] for r in rows),
+                     note="Cumulative per-reason counters. Operations include draws, texture copies and clears. Submit/wait is elapsed host time, not exclusive GPU execution time.")
+        if flush["flushes"]:
+            flush["draws_per_flush"]=round(flush["draws"]/flush["flushes"],2)
+    result["flush_profile"]=flush
     return result

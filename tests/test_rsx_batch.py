@@ -55,3 +55,24 @@ class RSXBatchTests(unittest.TestCase):
         self.assertEqual(env["PS3RECOMP_RSX_PRESENT_THREAD"],"0")
         with self.assertRaises(ValueError):
             configure(env,True,direct=True,present_thread=True)
+
+    def test_batch_limit_and_cumulative_profile(self):
+        env={}
+        configure(env,True,max_draws=1024,flush_profile=True)
+        self.assertEqual(env["VK_DRAW_BATCH_MAX"],"1024")
+        self.assertEqual(env["SKY_VK_FLUSH_PROFILE"],"1")
+        result=summarize([
+            "[sky-vk-flush] enabled limit=1024",
+            "[sky-vk-flush] final=0 t=5.000 reason=present n=10 ops=200 draws=180 submit_us=3000 max_us=400 errors=0 max_ops=40 vb=100 ib=20 ub=30 sb=40 sets=40",
+            "[sky-vk-flush] final=1 t=10.000 reason=present n=20 ops=400 draws=360 submit_us=6000 max_us=500 errors=0 max_ops=40 vb=200 ib=20 ub=30 sb=40 sets=40",
+            "[sky-vk-flush] final=1 t=10.000 reason=op_limit n=1 ops=1024 draws=1000 submit_us=900 max_us=900 errors=0 max_ops=1024 vb=100 ib=20 ub=30 sb=40 sets=1000"],True,max_draws=1024,flush_profile=True)
+        p=result["flush_profile"]
+        self.assertEqual(p["activation"],"confirmed")
+        self.assertEqual(p["flushes"],21)
+        self.assertEqual(p["draws"],1360)
+        self.assertEqual(p["submit_wait_ms"],6.9)
+        self.assertTrue(p["final"])
+        configure(env,True)
+        self.assertEqual(env["SKY_VK_FLUSH_PROFILE"],"0")
+        with self.assertRaises(ValueError):
+            configure(env,True,max_draws=2048)

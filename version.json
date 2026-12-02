@@ -1,5 +1,5 @@
 {
-  "version": "0.0.53",
-  "impact": "launcher",
-  "notes": "Add isolated Vulkan present-thread test (3 staging slots, 5-second counter reports) with verified draw batching and low-latency profile, direct present disabled. Record real activation, staged/presented/dropped/failure counters and stage/acquire/blit timing; retain ordinary launch profile and controller backend. No rebuild needed."
+  "version": "0.0.54",
+  "impact": "runtime",
+  "notes": "Add optional reason-classified Vulkan batch flush counters and submit/wait timing; preserve synchronization semantics. Compare 512 vs 1024 operation limits with ordinary presentation, controller support, low latency and frame timeline. Keep prior optimized executable; incremental build required, no PPU relift."
 }

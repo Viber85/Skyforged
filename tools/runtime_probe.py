@@ -10,6 +10,7 @@ from portable_tools import runtime_tools
 import policy_trace_patch
 import roaming_spu
 import controller_patch
+import rsx_flush_patch
 import spu_batch
 import spu_image2_entry
 from build_monitor import BuildMonitor
@@ -53,8 +54,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
     status_path = run / ("optimized_runtime_status.json" if optimized else "policy_runtime_status.json" if policy else "runtime_build_status.json")
     build_dir = run / ("runtime_build_optimized" if optimized else "runtime_build_policy" if policy else "runtime_build")
     binary = build_dir / "MyGameRecomp"
-    backup = build_dir / ("MyGameRecomp.pre-controller" if optimized else "MyGameRecomp.pre-event-fix")
-    backup_status = run / ("optimized_pre_controller_status.json" if optimized else "policy_pre_event_status.json")
+    backup = build_dir / ("MyGameRecomp.pre-flush-profile" if optimized else "MyGameRecomp.pre-event-fix")
+    backup_status = run / ("optimized_pre_flush_profile_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
     # A missing tool must not overwrite the last linked runtime's status.
@@ -68,12 +69,12 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (previous.get("runtime_patch",{}).get("controller") != controller_patch.PROFILE if optimized else not previous.get("runtime_patch")):
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (previous.get("runtime_patch",{}).get("rsx_flush_profile") != rsx_flush_patch.PROFILE if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
                 write_report(run, backup_status.name, previous)
-            report["runtime_patch"] = spu_event_patch.prepare(upstream, port, lifecycle=optimized, gameplay=optimized, memory_accounting=optimized, policy_trace=optimized, roaming=optimized)
+            report["runtime_patch"] = spu_event_patch.prepare(upstream, port, lifecycle=optimized, gameplay=optimized, memory_accounting=optimized, policy_trace=optimized, roaming=optimized, rsx_profile=optimized)
             print("SPU event patch prepared.", flush=True)
             if optimized:
                 report["runtime_patch"]["allocator_trace"] = allocator_trace.prepare(run, port)
@@ -82,6 +83,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
                 print("Reference memory accounting: " + json.dumps(report["runtime_patch"]["memory_accounting"]), flush=True)
                 report["runtime_patch"]["performance"] = "sampled-task-log-v1"
                 report["runtime_patch"]["controller"] = controller_patch.PROFILE
+                report["runtime_patch"]["rsx_flush_profile"] = rsx_flush_patch.PROFILE
                 report["runtime_patch"]["policy_trace"] = policy_trace_patch.PROFILE
                 progress(0,4,"Generate or reuse verified roaming SPU sources")
                 report["runtime_patch"]["roaming_spu"]=roaming_spu.prepare(upstream,port,elf)

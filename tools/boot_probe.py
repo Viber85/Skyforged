@@ -191,7 +191,11 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False):
+    if batch_1024:
+        if direct_present or present_thread:
+            raise ValueError('Batch 1024 test requires ordinary presentation')
+        rsx_batch=True
     if direct_present and present_thread:
         raise ValueError('Choose a single presentation experiment')
     if present_thread:
@@ -215,11 +219,11 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if quiet_stall and mode != 'boot-assets':
         raise ValueError('Quiet stall capture requires a timed boot with assets.')
     elf, elf_data = verified_elf(elf)
-    report = json.loads((run / ("optimized_pre_controller_status.json" if variant == "optimized-pre-controller" else "optimized_pre_timeline_status.json" if variant == "optimized-pre-timeline" else "optimized_pre_batch2_status.json" if variant == "optimized-pre-batch2" else "optimized_pre_batch_status.json" if variant == "optimized-pre-batch" else "optimized_pre_discovery_status.json" if variant == "optimized-pre-discovery" else "optimized_pre_image7_expansion_status.json" if variant == "optimized-pre-image7-expansion" else "optimized_pre_dma_module_status.json" if variant == "optimized-pre-dma-module" else "optimized_pre_hot_entries_status.json" if variant == "optimized-pre-hot-entries" else "optimized_pre_origin_status.json" if variant == "optimized-pre-origin" else "optimized_pre_performance_status.json" if variant == "optimized-pre-performance" else "optimized_pre_image2_v2_status.json" if variant == "optimized-pre-image2-v2" else "optimized_pre_code_boundary_status.json" if variant == "optimized-pre-boundary" else "optimized_pre_image2_entry_status.json" if variant == "optimized-pre-image2" else "optimized_pre_roaming_status.json" if variant == "optimized-pre-roaming" else "optimized_pre_policy_trace_status.json" if variant == "optimized-pre-policy" else "optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
+    report = json.loads((run / ("optimized_pre_flush_profile_status.json" if variant == "optimized-pre-flush-profile" else "optimized_pre_controller_status.json" if variant == "optimized-pre-controller" else "optimized_pre_timeline_status.json" if variant == "optimized-pre-timeline" else "optimized_pre_batch2_status.json" if variant == "optimized-pre-batch2" else "optimized_pre_batch_status.json" if variant == "optimized-pre-batch" else "optimized_pre_discovery_status.json" if variant == "optimized-pre-discovery" else "optimized_pre_image7_expansion_status.json" if variant == "optimized-pre-image7-expansion" else "optimized_pre_dma_module_status.json" if variant == "optimized-pre-dma-module" else "optimized_pre_hot_entries_status.json" if variant == "optimized-pre-hot-entries" else "optimized_pre_origin_status.json" if variant == "optimized-pre-origin" else "optimized_pre_performance_status.json" if variant == "optimized-pre-performance" else "optimized_pre_image2_v2_status.json" if variant == "optimized-pre-image2-v2" else "optimized_pre_code_boundary_status.json" if variant == "optimized-pre-boundary" else "optimized_pre_image2_entry_status.json" if variant == "optimized-pre-image2" else "optimized_pre_roaming_status.json" if variant == "optimized-pre-roaming" else "optimized_pre_policy_trace_status.json" if variant == "optimized-pre-policy" else "optimized_pre_memory_accounting_status.json" if variant == "optimized-pre-memory" else "optimized_pre_allocator_status.json" if variant == "optimized-pre-allocator" else "optimized_pre_gameplay_status.json" if variant == "optimized-lifecycle" else "optimized_pre_lifecycle_status.json" if variant == "optimized-previous" else "optimized_runtime_status.json" if variant == "optimized" else "policy_runtime_status.json" if variant == "policy" else "runtime_build_status.json")).read_text())
     if not report.get("linked"):
         raise ValueError("Build & link native runtime first.")
-    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance","optimized-pre-origin","optimized-pre-hot-entries","optimized-pre-dma-module","optimized-pre-image7-expansion","optimized-pre-discovery","optimized-pre-batch","optimized-pre-batch2","optimized-pre-timeline","optimized-pre-controller") else "runtime_build_policy" if variant == "policy" else "runtime_build")
-    binary = build_dir / ("MyGameRecomp.pre-controller" if variant == "optimized-pre-controller" else "MyGameRecomp.pre-timeline" if variant == "optimized-pre-timeline" else "MyGameRecomp.pre-batch2" if variant == "optimized-pre-batch2" else "MyGameRecomp.pre-batch" if variant == "optimized-pre-batch" else "MyGameRecomp.pre-discovery" if variant == "optimized-pre-discovery" else "MyGameRecomp.pre-image7-expansion" if variant == "optimized-pre-image7-expansion" else "MyGameRecomp.pre-dma-module" if variant == "optimized-pre-dma-module" else "MyGameRecomp.pre-hot-entries" if variant == "optimized-pre-hot-entries" else "MyGameRecomp.pre-origin" if variant == "optimized-pre-origin" else "MyGameRecomp.pre-performance" if variant == "optimized-pre-performance" else "MyGameRecomp.pre-image2-v2" if variant == "optimized-pre-image2-v2" else "MyGameRecomp.pre-code-boundary" if variant == "optimized-pre-boundary" else "MyGameRecomp.pre-image2-entry" if variant == "optimized-pre-image2" else "MyGameRecomp.pre-roaming" if variant == "optimized-pre-roaming" else "MyGameRecomp.pre-policy-trace" if variant == "optimized-pre-policy" else "MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
+    build_dir = run / ("runtime_build_optimized" if variant in ("optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance","optimized-pre-origin","optimized-pre-hot-entries","optimized-pre-dma-module","optimized-pre-image7-expansion","optimized-pre-discovery","optimized-pre-batch","optimized-pre-batch2","optimized-pre-timeline","optimized-pre-controller","optimized-pre-flush-profile") else "runtime_build_policy" if variant == "policy" else "runtime_build")
+    binary = build_dir / ("MyGameRecomp.pre-flush-profile" if variant == "optimized-pre-flush-profile" else "MyGameRecomp.pre-controller" if variant == "optimized-pre-controller" else "MyGameRecomp.pre-timeline" if variant == "optimized-pre-timeline" else "MyGameRecomp.pre-batch2" if variant == "optimized-pre-batch2" else "MyGameRecomp.pre-batch" if variant == "optimized-pre-batch" else "MyGameRecomp.pre-discovery" if variant == "optimized-pre-discovery" else "MyGameRecomp.pre-image7-expansion" if variant == "optimized-pre-image7-expansion" else "MyGameRecomp.pre-dma-module" if variant == "optimized-pre-dma-module" else "MyGameRecomp.pre-hot-entries" if variant == "optimized-pre-hot-entries" else "MyGameRecomp.pre-origin" if variant == "optimized-pre-origin" else "MyGameRecomp.pre-performance" if variant == "optimized-pre-performance" else "MyGameRecomp.pre-image2-v2" if variant == "optimized-pre-image2-v2" else "MyGameRecomp.pre-code-boundary" if variant == "optimized-pre-boundary" else "MyGameRecomp.pre-image2-entry" if variant == "optimized-pre-image2" else "MyGameRecomp.pre-roaming" if variant == "optimized-pre-roaming" else "MyGameRecomp.pre-policy-trace" if variant == "optimized-pre-policy" else "MyGameRecomp.pre-memory-accounting" if variant == "optimized-pre-memory" else "MyGameRecomp.pre-allocator" if variant == "optimized-pre-allocator" else "MyGameRecomp.pre-gameplay" if variant == "optimized-lifecycle" else "MyGameRecomp.pre-lifecycle" if variant == "optimized-previous" else "MyGameRecomp")
     if not binary.is_file() or not os.access(binary, os.X_OK):
         raise ValueError("Linked MyGameRecomp executable missing.")
     if mode == "boot-empty":
@@ -301,14 +305,17 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         rsx_batch_test.configure(env,True)
         env["PS3RECOMP_USLEEP_SPIN_US"]="50"
         print("Launch profile: draw batching + low latency",flush=True)
+    env.pop("SKY_VK_FLUSH_PROFILE",None)
+    batch_limit=1024 if batch_1024 else 512
+    flush_profile=timeline_test and rsx_batch and not direct_present and not present_thread
     frame_timeline.configure(env,out/"frame_timeline.txt",timeline_test)
     if timeline_test:
-        rsx_batch_test.configure(env,rsx_batch,direct=direct_present,present_thread=present_thread)
+        rsx_batch_test.configure(env,rsx_batch,direct=direct_present,present_thread=present_thread,max_draws=batch_limit,flush_profile=flush_profile)
         if present_thread:
             print("Present thread requested: depth 3; check displayed/dropped counters in addition to guest flips.",flush=True)
         if direct_present:
             print('Direct present requested; use guest flip intervals in Frame Timeline for comparison. Standard FPS counters may be absent.',flush=True)
-        print("Vulkan draw batching: "+("requested (512 max)" if rsx_batch else "disabled control"),flush=True)
+        print("Vulkan draw batching: "+(f"requested ({batch_limit} max)" if rsx_batch else "disabled control"),flush=True)
     if performance_test:
         # Keep the control test independent of inherited shell settings.
         env["PS3RECOMP_USLEEP_SPIN_US"]="50" if low_latency else "0"
@@ -511,7 +518,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -523,7 +530,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if timeline_test or fast_launch:
         try:
             with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
-                summary["rsx_batch"]=rsx_batch_test.summarize(lines,rsx_batch or fast_launch,direct=direct_present,present_thread=present_thread)
+                summary["rsx_batch"]=rsx_batch_test.summarize(lines,rsx_batch or fast_launch,direct=direct_present,present_thread=present_thread,max_draws=batch_limit,flush_profile=flush_profile)
             print("RSX batch: "+json.dumps(summary["rsx_batch"]),flush=True)
         except OSError as error:
             summary["rsx_batch"]={"requested":rsx_batch or fast_launch,"activation":"unavailable","reason":str(error)[:240]}
@@ -580,7 +587,7 @@ def main():
     parser.add_argument("--driver", choices=["auto","x11","wayland"], default="auto")
     parser.add_argument("--engine", choices=["vtable","dispatch"], default="vtable")
     parser.add_argument("--pad-file", type=Path)
-    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance","optimized-pre-origin","optimized-pre-hot-entries","optimized-pre-dma-module","optimized-pre-image7-expansion","optimized-pre-discovery","optimized-pre-batch","optimized-pre-batch2","optimized-pre-timeline","optimized-pre-controller"], default="baseline")
+    parser.add_argument("--variant", choices=["baseline","policy","optimized","optimized-previous","optimized-lifecycle","optimized-pre-allocator","optimized-pre-memory","optimized-pre-policy","optimized-pre-roaming","optimized-pre-image2","optimized-pre-boundary","optimized-pre-image2-v2","optimized-pre-performance","optimized-pre-origin","optimized-pre-hot-entries","optimized-pre-dma-module","optimized-pre-image7-expansion","optimized-pre-discovery","optimized-pre-batch","optimized-pre-batch2","optimized-pre-timeline","optimized-pre-controller","optimized-pre-flush-profile"], default="baseline")
     parser.add_argument("--detailed", action="store_true")
     parser.add_argument("--crash-debug", action="store_true")
     parser.add_argument("--real-admission", action="store_true")
@@ -592,6 +599,7 @@ def main():
     parser.add_argument("--rsx-batch-test", action="store_true")
     parser.add_argument("--rsx-direct-test", action="store_true")
     parser.add_argument("--rsx-present-thread-test", action="store_true")
+    parser.add_argument("--rsx-batch-1024-test", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -604,7 +612,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
