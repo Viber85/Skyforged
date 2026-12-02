@@ -467,6 +467,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             timer.daemon = True
             timer.start()
         write_report(out,"session_status.json",{"boot_id":out.name,"state":"running","pid":proc.pid,"runtime_variant":variant})
+        if startup_confirm:
+            startup_confirm.start()
         for line in proc.stdout:
             if crash and "[boot] dispatching entry" in line:
                 crash.start(proc.pid)
@@ -492,8 +494,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 m_fps = re.search(r"display=([0-9.]+) guest=([0-9.]+)", line)
                 if m_fps and len(fps_samples)<3600:
                     fps_samples.append({"t": round(time.monotonic()-started, 2), "display": float(m_fps[1]), "guest": float(m_fps[2])})
-            if startup_confirm and "[RSX FPS]" in line and m_fps and not headless and swapchain:
-                startup_confirm.observe(now-started, display_fps=float(m_fps[1]))
+            if startup_confirm:
+                startup_confirm.observe_line(line, now-started)
             if "window disabled, continuing headless" in line:
                 headless = True
             if size < 16 * 1024 * 1024:
@@ -504,14 +506,10 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 truncated = True
             if '[cellPad] PAD_FILE press ' in line and len(input_info['admitted_presses']) < 256:
                 input_info['admitted_presses'].append(line.strip().split('PAD_FILE press ', 1)[1][:20])
-                if startup_confirm:
-                    startup_confirm.observe(now-started, admitted_mask=input_info['admitted_presses'][-1])
             if any(tag in line for tag in ('[cellPad] SDL controller connected','[cellPad] SDL controller reconnected','[cellPad] evdev controller connected')) and len(input_info['physical_connections']) < 32:
                 input_info['physical_connections'].append(line.strip()[:250])
             if '[cellPad] physical input port 0 ' in line:
                 input_info['physical_input_observed']=True
-                if startup_confirm:
-                    startup_confirm.observe(now-started, manual=True)
                 if len(input_info['physical_input_samples'])<32:
                     input_info['physical_input_samples'].append(line.strip()[:250])
             if any(tag in line for tag in ('[cellPad] SDL scan:', '[cellPad] SDL unmapped', '[cellPad] SDL initialization failed', '[cellPad] evdev scan:', '[cellPad] SDL controller ')) and len(input_info['detection_messages'])<32:
@@ -544,6 +542,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                     continue
             if "[HOTREAD8]" not in line or counts["[HOTREAD8]"] <= 10 or counts["[HOTREAD8]"] % 500 == 0:
                 print(line, end="", flush=True)
+        if startup_confirm:
+            startup_confirm.close()
         code = proc.wait()
         cpu_report = cpu_probe.finish() if cpu_probe else None
         native_report = native_probe.finish() if native_probe else None
