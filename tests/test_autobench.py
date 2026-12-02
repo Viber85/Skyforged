@@ -11,7 +11,7 @@ class AutoBenchTests(unittest.TestCase):
     def fixture(self, path, arm="control", timed=True):
         status = {"boot_id":path.name, "diagnostics_mode":bench.MODES[arm][2:],
                   "runtime_variant":"optimized","shutdown_reason":"time_limit" if timed else "exit",
-                  "timed_out":timed,"elapsed_seconds":180,"milestones":["Guest PPU entry running"]}
+                  "timed_out":timed,"swapchain":"1280x720","elapsed_seconds":180,"milestones":["Guest PPU entry running"]}
         profile = {"status":"observed","vertex_fast":{"draws":1} if arm=="candidate" else None,
                    "stages":[{"stage":"vertex_prepare","mean_cpu_us":10 if arm=="control" else 8},
                              {"stage":"fence_wait","calls":1800,"mean_wall_us":25}]}
@@ -37,6 +37,15 @@ class AutoBenchTests(unittest.TestCase):
             self.assertIsNone(bench.comparison([a,b])["guest_flip_median_ms"]["candidate"])
             self.fixture(folder,"candidate",False)
             self.assertFalse(bench.collect(folder,180,"candidate",0)["complete"])
+
+    def test_missing_display(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            self.fixture(folder)
+            (folder/"fps_samples.json").write_text(json.dumps({"boot_id":folder.name,"samples":[]}))
+            result=bench.collect(folder,180,"control",0)
+            self.assertFalse(result["complete"])
+            self.assertFalse(result["display_observed"])
 
     def test_stale(self):
         with tempfile.TemporaryDirectory() as d:
