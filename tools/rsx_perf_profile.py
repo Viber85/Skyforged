@@ -101,7 +101,7 @@ ROW=re.compile(r"\[sky-rsx-perf\] unit=(engine|vulkan) thread=(\d+) stage=([a-z_
 EXPECTED={(unit,name):period for unit,scopes in (("engine",ENGINE_SCOPES),("vulkan",VK_SCOPES)) for _,name,period in scopes}
 EXPECTED.update({("vulkan","fence_wait"):1,("vulkan","command_record"):32})
 
-def summarize(lines):
+def summarize(lines,elapsed_seconds=None):
     last={}
     rejected=0
     for line in lines:
@@ -131,11 +131,15 @@ def summarize(lines):
     for (unit,stage),rows in sorted(stages.items()):
         calls,samples,wall,cpu=(sum(r[i] for r in rows) for i in range(4))
         period=EXPECTED[(unit,stage)]
+        estimate_cpu=cpu*calls/samples/1e6
+        estimate_wall=wall*calls/samples/1e6
+        unreliable=stage=='method' or (elapsed_seconds is not None and estimate_cpu>elapsed_seconds*1000*len(rows))
         result.append(dict(unit=unit,stage=stage,threads=len(rows),period=period,calls=calls,samples=samples,
             measured_wall_ms=wall/1e6,measured_cpu_ms=cpu/1e6,
             mean_wall_us=wall/samples/1e3,mean_cpu_us=cpu/samples/1e3,
             max_sample_wall_us=max(r[4] for r in rows)/1e3,max_sample_cpu_us=max(r[5] for r in rows)/1e3,
-            estimated_wall_ms=wall*calls/samples/1e6,estimated_cpu_ms=cpu*calls/samples/1e6))
+            estimated_wall_ms=None if unreliable else estimate_wall,estimated_cpu_ms=None if unreliable else estimate_cpu,
+            estimate_warning='Short-scope timing overhead or implausible extrapolation; use counts and measured samples only' if unreliable else None))
     return {"schema":1,"profile":PROFILE,"status":"observed" if result else "not_observed",
             "stages":result,"thread_stage_rows":len(last),"rejected_rows":rejected,
             "note":"Latest cumulative snapshots; last partial interval may be missing. Scopes overlap. CPU time is host thread execution; wall minus CPU includes descheduling and waits, not GPU-only time. Estimates extrapolate deterministic samples, not exact totals."}

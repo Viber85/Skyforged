@@ -1,5 +1,5 @@
 {
-  "version": "0.0.62",
+  "version": "0.0.63",
   "impact": "runtime",
-  "notes": "Opt-in RSX performance profiler: sampled wall and host thread CPU timing across frontend methods, draw preparation, vertex conversion, texture hashes/uploads, pipeline/target lookup, Vulkan command recording, descriptor writes, resource creation/destruction, queue submit and synchronous batch fence wait. Existing target churn, CPU sampling, frame timeline and flush reasons included. Export rsx_performance_report.json. Preserve 0.0.61 SPU changes, 512 batch + color-init test profile. No deferred destruction or new renderer optimization. Incremental optimized build required; no PPU relift."
+  "notes": "Targeted opt-in color attachment retirement experiment after 0.0.62 profiler identified repeated format/size churn. Transfer old color images, child views and cached framebuffers to a bounded deferred destruction queue (8 images, 64 MiB image allocations, 64 views, 512 framebuffers), invalidate logical cache immediately, destroy in dependency order after batch fence and present wait. Fresh target initialization unchanged. No physical image reuse or guest-content aliasing. Keep identical RSX profiling setup, mark unreliable method timing extrapolation unavailable. Retain prior runtime. No SPU changes or PPU relift; incremental build required."
 }

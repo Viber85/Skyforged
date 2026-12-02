@@ -3,7 +3,9 @@ import re
 ACTIVATION=re.compile(r"draw batching: on \(up to (\d+) draws per submission\)")
 COUNTERS=re.compile(r"draw batching: (\d+) draws in (\d+) submissions")
 
-def configure(env, enabled, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False, color_init=False, texture_retire=False):
+def configure(env, enabled, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False, color_init=False, texture_retire=False, color_retire=False):
+    if color_retire and (texture_retire or not color_init):
+        raise ValueError('Color retirement requires isolated color-init profile')
     if texture_retire and not color_init:
         raise ValueError('Texture retirement experiment requires color-init profile')
     if color_init and (not enabled or direct or present_thread or not flush_profile or snapshot_batch or max_draws!=512):
@@ -25,6 +27,7 @@ def configure(env, enabled, direct=False, present_thread=False, max_draws=512, f
                SKY_VK_BATCH_SNAPSHOT="1" if snapshot_batch else "0",
                SKY_VK_BATCH_COLOR_INIT="1" if color_init else "0",
                SKY_VK_RETIRE_TEXTURE="1" if texture_retire else "0",
+               SKY_VK_RETIRE_COLOR="1" if color_retire else "0",
                PS3RECOMP_VK_DIRECT_PRESENT="1" if direct else "0",
                PS3RECOMP_RSX_PRESENT_THREAD="1" if present_thread else "0",
                PS3RECOMP_RSX_PRESENT_THREAD_DEPTH="3",
@@ -36,7 +39,8 @@ THREAD_STATS=re.compile(r"\[rsx present-thread\] (final )?staged=(\d+) presented
 FLUSH_ON=re.compile(r"\[sky-vk-flush\] enabled limit=(\d+)")
 FLUSH_ROW=re.compile(r"\[sky-vk-flush\] final=([01]) t=([\d.]+) reason=([a-z_]+) n=(\d+) ops=(\d+) draws=(\d+) submit_us=(\d+) max_us=(\d+) errors=(\d+) max_ops=(\d+) vb=(\d+) ib=(\d+) ub=(\d+) sb=(\d+) sets=(\d+)")
 
-def summarize(lines, requested, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False, color_init=False, texture_retire=False):
+def summarize(lines, requested, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False, color_init=False, texture_retire=False, color_retire=False):
+    color_retirement={"requested":color_retire,"activation":"not_observed" if color_retire else "disabled_control"}
     retire={"requested":texture_retire,"activation":"not_observed" if texture_retire else "disabled_control"}
     color={"requested":color_init,"activation":"not_observed" if color_init else "disabled_control"}
     snapshot={"requested":snapshot_batch,"activation":"not_observed" if snapshot_batch else "disabled_control"}
@@ -49,6 +53,14 @@ def summarize(lines, requested, direct=False, present_thread=False, max_draws=51
             "direct_present_activation":"not_instrumented" if direct else "disabled_control",
             "direct_submit_errors":0,"swapchain_errors":0}
     for line in lines:
+        if color_retire:
+            if "[sky-vk-color-retire] color attachment retirement active" in line:
+                color_retirement["activation"]="confirmed"
+            match=re.search(r"\[sky-vk-color-retire\] queued=(\d+) freed=(\d+) fallback=(\d+) framebuffers=(\d+) views=(\d+) peak_count=(\d+) peak_bytes=(\d+) pending=(\d+) failed=([01]) final=([01])",line)
+            if match:
+                color_retirement.update(dict(zip(("queued","freed","fallback","framebuffers","views","peak_count","peak_bytes","pending","failed"),map(int,match.groups()[:9]))),final=match[10]=="1")
+                if color_retirement["queued"]:
+                    color_retirement["activation"]="confirmed"
         if texture_retire:
             if "[sky-vk-retire] texture retirement active" in line:
                 retire["activation"]="confirmed"
@@ -125,6 +137,7 @@ def summarize(lines, requested, direct=False, present_thread=False, max_draws=51
                      note="Cumulative per-reason counters. Operations include draws, texture copies and clears. Submit/wait is elapsed host time, not exclusive GPU execution time.")
         if flush["flushes"]:
             flush["draws_per_flush"]=round(flush["draws"]/flush["flushes"],2)
+    result["color_retire"]=color_retirement
     result["texture_retire"]=retire
     result["color_init_batch"]=color
     result["snapshot_batch"]=snapshot
