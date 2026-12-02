@@ -1,5 +1,5 @@
 {
-  "version": "0.0.59",
+  "version": "0.0.60",
   "impact": "runtime",
-  "notes": "Automatic discovery of previously unknown fixed-base SPU images from complete observed DMA chains and independent exact local entry/PC matches. Rank by matched PC coverage, limit to four new images and 512 KiB per build, preserve stable IDs and existing regions, verify all generated coverage and runtime code bytes, keep prior optimized executable. Reject ambiguous/overlapping ranges; known image 5 expansion remains separate. Discovery limits unchanged until saturation observed. No PPU relift; renderer unchanged."
+  "notes": "Conservative image 5 tail expansion from complete same-session DMA chain, unique matching local entry/PC signatures and matching adjacent residency/PC samples. Follow observed tail control flow only, retain old dispatch starts and coverage, reject new unsupported instructions. Verify original prefix plus newly lifted segments at runtime. Keep previous 0.0.59 executable; renderer unchanged. No PPU relift; optimized incremental build required."
 }

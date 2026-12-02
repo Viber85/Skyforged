@@ -9,8 +9,9 @@ from pathlib import Path
 from boot_probe import verified_elf
 from spu_event_patch import write_if_changed
 import hot_spu_region as hot_region
+import spu_image5_expand as image5_expand
 
-PROFILE="verified-roaming-spu-v6"
+PROFILE="verified-roaming-spu-v7-image5"
 BASE=0x4000
 MARK="# Skyforged verified roaming SPU v1"
 ENTRIES={5:0x9518,6:0x5444,7:hot_region.ENTRY}
@@ -57,7 +58,10 @@ def prepare(upstream,port,elf):
     off, observed_entries, observed_pcs=hot_region.evidence(data,port.parent)
     raw7=data[off:off+hot_region.SIZE]
     regions=(*REGIONS,(7,hot_region.EA,off,hot_region.SIZE,hashlib.sha256(raw7).hexdigest()))
-    manifest={"profile":PROFILE,"regions":[]}
+    proof5=image5_expand.evidence(data,port.parent)
+    manifest={"profile":PROFILE,"regions":[],"image5_evidence":proof5}
+    old={}
+    old_expanded=False
     for image,ea,off,size,digest in regions:
         raw=data[off:off+size]
         if len(raw)!=size or hashlib.sha256(raw).hexdigest()!=digest:
@@ -72,12 +76,17 @@ def prepare(upstream,port,elf):
     if marker.is_file():
         try:
             old=json.loads(marker.read_text())
-            cached=old.get("profile")==PROFILE and old.get("regions")==manifest["regions"] and all(
+            old_expanded=old.get("image5_extension",{}).get("status")=="prepared"
+            cached=old.get("profile")==PROFILE and old.get("regions")==manifest["regions"] and old.get("image5_evidence")==proof5 and all(
                 (target/n).is_file() and hashlib.sha256((target/n).read_bytes()).hexdigest()==old.get("files",{}).get(n)
                 for n in files)
         except (OSError,ValueError):
             pass
+    if cached:
+        manifest["image5_extension"]=old.get("image5_extension",{"status":"insufficient_evidence"})
     if not cached:
+        if old_expanded and not proof5:
+            raise ValueError("Image 5 extension evidence missing; retain existing runtime")
         sys.path.insert(0,str(upstream/"tools"))
         from find_spu_functions import detect_functions
         from build_spu_workloads import debase_includes
@@ -140,6 +149,32 @@ def prepare(upstream,port,elf):
                 # Image 5 already passes full-span checks; retain that policy.
                 segments=coverage if image in (6,7) else [(BASE,BASE+size)]
                 span=max(b for a,b in segments)-BASE if image==7 else CODE_END.get(image,BASE+size)-BASE
+                if image==5:
+                    extension={"status":"insufficient_evidence"}
+                    if proof5:
+                        try:
+                            extension=image5_expand.attempt(upstream,temp,dest,data,proof5,coverage_segments)
+                            if old_expanded:
+                                # Never replace an accepted extension with a
+                                # smaller native region on a later build.
+                                prior_path=target/"image5"/"lift_report.json"
+                                if hashlib.sha256(prior_path.read_bytes()).hexdigest()!=old["files"]["image5/lift_report.json"]:
+                                    raise ValueError("Prior image 5 report integrity mismatch")
+                                image5_expand.assert_preserved(json.loads(prior_path.read_text()),
+                                    json.loads((dest/"lift_report.json").read_text()),coverage_segments)
+                            segments=extension["segments"]
+                            span=extension["span"]
+                            raw=data[proof5["offset"]:proof5["offset"]+proof5["size"]]
+                            size=proof5["size"]
+                        except (OSError,ValueError,RuntimeError,KeyError,subprocess.SubprocessError) as error:
+                            # attempt writes staged output only after all
+                            # validation. If anything was copied, abort rather
+                            # than pair expanded code with the old registry.
+                            if old_expanded or (temp/"image5_expansion"/"lift_report.json").is_file() and json.loads((dest/"lift_report.json").read_text())!=lift:
+                                raise
+                            extension={"status":"rejected","reason":str(error)[:250]}
+                    manifest["image5_extension"]=extension
+                    print("Image 5 extension: "+json.dumps(extension),flush=True)
                 verified=sum(b-a for a,b in segments)
                 print(f"Image {image}: verifying {verified}/{size} bytes across {len(segments)} segments",flush=True)
                 # All lifted instruction bytes are checked. Only uncovered gaps
@@ -188,11 +223,14 @@ def prepare(upstream,port,elf):
     for image,ea,off,size,digest in regions:
         emitted=json.loads((target/f"image{image}/lift_report.json").read_text())["functions"]
         segments=coverage_segments(emitted,BASE,CODE_END.get(image,BASE+size)-BASE) if image in (6,7) else [(BASE,BASE+size)]
+        if image==5 and manifest.get("image5_extension",{}).get("status")=="prepared":
+            segments=manifest["image5_extension"]["segments"]
         summaries.append({"image":image,"matching_hot_entries":[hex(x) for x in (sorted(observed_entries) if image==7 else matching_entries(data[off:off+CODE_END.get(image,BASE+size)-BASE]))],"verified_bytes":sum(b-a for a,b in segments),"segments":[[hex(a),hex(b)] for a,b in segments]})
         if image==7:
             summaries[-1]["sampled_pcs"]=len(observed_pcs)
             summaries[-1]["covered_sampled_pcs"]=sum(any(a<=pc<b for a,b in emitted) for pc in observed_pcs)
-    return {"profile":PROFILE,"regions":manifest["regions"],"verification":summaries,"cache_reused":cached}
+    return {"profile":PROFILE,"regions":manifest["regions"],"verification":summaries,"cache_reused":cached,
+            "image5_extension":manifest.get("image5_extension",{"status":"insufficient_evidence"})}
 
 
 def trace_residency(src):
