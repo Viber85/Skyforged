@@ -1,5 +1,5 @@
 {
-  "version": "0.0.61",
+  "version": "0.0.62",
   "impact": "runtime",
-  "notes": "Resolve ambiguous hot SPU signatures in existing batch images using verified resident-owner evidence, agreeing adjacent policy/origin records, exact local entry signature and instruction word, and complete same-session DMA transfer. Preserve previous native coverage and retain 0.0.60 executable. Prioritize observed remaining interpreter hot paths in images 8–15; legacy image 7 and renderer unchanged. No PPU relift; optimized incremental build required."
+  "notes": "Opt-in RSX performance profiler: sampled wall and host thread CPU timing across frontend methods, draw preparation, vertex conversion, texture hashes/uploads, pipeline/target lookup, Vulkan command recording, descriptor writes, resource creation/destruction, queue submit and synchronous batch fence wait. Existing target churn, CPU sampling, frame timeline and flush reasons included. Export rsx_performance_report.json. Preserve 0.0.61 SPU changes, 512 batch + color-init test profile. No deferred destruction or new renderer optimization. Incremental optimized build required; no PPU relift."
 }

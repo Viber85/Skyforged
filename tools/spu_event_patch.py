@@ -248,7 +248,9 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         replacements[controller_patch.SOURCE]=controller_patch.transform((upstream/controller_patch.SOURCE).read_text())
     if rsx_profile:
         import rsx_flush_patch
-        replacements[rsx_flush_patch.SOURCE]=rsx_flush_patch.transform((upstream/rsx_flush_patch.SOURCE).read_text())
+        import rsx_perf_profile
+        replacements[rsx_flush_patch.SOURCE]=rsx_perf_profile.transform(rsx_flush_patch.SOURCE,rsx_flush_patch.transform((upstream/rsx_flush_patch.SOURCE).read_text()))
+        replacements[rsx_perf_profile.ENGINE]=rsx_perf_profile.transform(rsx_perf_profile.ENGINE,(upstream/rsx_perf_profile.ENGINE).read_text())
     root = port / "skyforged_event_overlay"
     for p, content in replacements.items():
         write_if_changed(root/p, content)
