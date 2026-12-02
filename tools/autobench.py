@@ -8,6 +8,7 @@ from pathlib import Path
 import statistics
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import zipfile
@@ -53,7 +54,8 @@ def collect(folder, seconds, arm, rc):
     elapsed = status.get("elapsed_seconds")
     vertex = profile.get("vertex_fast")
     observed = isinstance(vertex, dict) and number(vertex.get("draws")) and vertex["draws"] > 0
-    complete = (rc == 0 and status.get("shutdown_reason") == "time_limit"
+    display_observed = any(number(s.get("display")) and s["display"] > 0 for s in fps.get("samples", []))
+    complete = (display_observed and bool(status.get("swapchain")) and rc == 0 and status.get("shutdown_reason") == "time_limit"
                 and status.get("timed_out") is True and not status.get("forced_kill")
                 and not status.get("headless_fallback") and not status.get("log_truncated")
                 and number(elapsed) and elapsed >= seconds
@@ -74,6 +76,9 @@ def collect(folder, seconds, arm, rc):
     return {"arm": arm, "boot_id": folder.name, "complete": complete,
             "return_code": rc, "shutdown_reason": status.get("shutdown_reason"),
             "elapsed_seconds": elapsed, "fps_window_samples": len(samples),
+            "display_observed": display_observed, "swapchain_observed": bool(status.get("swapchain")),
+            "virtual_pad_enabled": bool(status.get("input", {}).get("virtual_enabled")),
+            "virtual_pad_presses": len(status.get("input", {}).get("admitted_presses", [])),
             "trace_status": timeline.get("status"), "trace_dropped": timeline.get("dropped"),
             "vertex_fast": vertex, "metrics": metrics,
             "scene_verified": False}
@@ -94,9 +99,12 @@ def comparison(rows):
                         "delta_percent": round((y-x)/x*100, 2) if x and y is not None else None}
     return results
 
-def run_suite(run, elf, seconds, pairs, driver):
+def run_suite(run, elf, seconds, pairs, driver, pad_file):
     run = run.resolve(strict=True)
     elf = Path(elf).expanduser().resolve(strict=True)
+    pad_file = Path(pad_file).resolve(strict=True)
+    if not pad_file.is_file():
+        raise ValueError("Invalid virtual pad file")
     runtime = read_json(run / "optimized_runtime_status.json")
     if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_vertex_profile") != "vertex-active-plan-v1":
         raise ValueError("Build optimized runtime from 0.0.64 or later before AutoBench")
@@ -104,7 +112,7 @@ def run_suite(run, elf, seconds, pairs, driver):
     out.mkdir(mode=0o700)
     summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
                "driver": driver, "engine": "dispatch", "runtime": "optimized",
-               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; no controller replay or scene verification. FPS samples are not per-frame measurements. No automatic winner.",
+               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; manual virtual controller available; no replay or scene verification. FPS samples are not per-frame measurements. No automatic winner.",
                "runs": [], "comparison": {}}
     def save():
         summary["comparison"] = comparison(summary["runs"])
@@ -116,10 +124,13 @@ def run_suite(run, elf, seconds, pairs, driver):
             order = ("control", "candidate") if i % 2 == 0 else ("candidate", "control")
             for arm in order:
                 print(f"AutoBench pair {i+1}/{pairs}: {arm} ({seconds}s)", flush=True)
+                # Do not carry queued commands into the next boot.
+                pad_file.write_text("", encoding="ascii")
                 before = {p.name for p in run.glob("boot-*") if p.is_dir()}
                 cmd = [sys.executable, str(TOOLS / "boot_probe.py"), "boot-assets", str(run),
                        "--elf", str(elf), "--seconds", str(seconds), "--driver", driver,
-                       "--engine", "dispatch", "--variant", "optimized", "--real-admission", MODES[arm]]
+                       "--engine", "dispatch", "--variant", "optimized", "--real-admission",
+                       "--pad-file", str(pad_file), MODES[arm]]
                 # Same process group as launcher so its existing Cancel stops both processes.
                 rc = subprocess.run(cmd, check=False).returncode
                 new = [p for p in run.glob("boot-*") if p.is_dir() and p.name not in before]
@@ -156,9 +167,16 @@ def main():
     p.add_argument("--seconds", type=int, choices=(180,300), default=180)
     p.add_argument("--pairs", type=int, choices=(1,3), default=1)
     p.add_argument("--driver", choices=("x11","wayland","auto"), default="x11")
+    p.add_argument("--pad-file", type=Path)
     a = p.parse_args()
     try:
-        _, ok = run_suite(a.run, a.elf, a.seconds, a.pairs, a.driver)
+        if a.pad_file is not None:
+            _, ok = run_suite(a.run, a.elf, a.seconds, a.pairs, a.driver, a.pad_file)
+        else:
+            with tempfile.TemporaryDirectory(prefix="sky-pad-") as directory:
+                pad = Path(directory) / "pad.txt"
+                pad.touch(mode=0o600)
+                _, ok = run_suite(a.run, a.elf, a.seconds, a.pairs, a.driver, pad)
     except (OSError, ValueError, RuntimeError) as e:
         p.exit(1, f"AutoBench: {e}\n")
     if not ok:
