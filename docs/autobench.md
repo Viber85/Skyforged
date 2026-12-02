@@ -1,4 +1,4 @@
-# AutoBench 0.0.65 (experimental)
+# AutoBench 0.0.66 (experimental)
 
 Update the launcher. Select the existing completed lift and decrypted EBOOT.
 If the optimized runtime was not already built with 0.0.64's vertex patch,
@@ -13,8 +13,7 @@ are introduced by AutoBench.
 
 Keep power, TDP, resolution and game state constant; do not use the handheld for
 other tasks. Both arms share the existing asset workspace and caches. If a
-screen needs confirmation, use the physical controller in the same manner for
-each boot. Automatic input replay and scene verification are not implemented.
+screen needs confirmation, use the physical controller or the launcher's Controllers / virtual Cross button in the same manner for each boot. The launcher now passes PAD_FILE to both arms, clearing any pending press before each boot. Automatic input replay and scene verification are not implemented.
 A timed exit is not proof of gameplay or comparable scenes. No automatic rollback.
 
 Each suite saves a separate local autobench-*/autobench_report.json and
@@ -29,8 +28,7 @@ Comparison includes host/guest FPS sample medians during boot elapsed seconds
 100–120 (not per-frame FPS), traced guest flip and host present median interval
 only when the trace has no dropped spans, sampled vertex preparation and fence
 timing, and vertex activation counters. Trace timing uses a separate runtime-relative
-clock. Missing metrics are null, not zero. Failed/incomplete boots are not
-included in comparisons. Medians across runs are reported without claiming
+clock. Missing metrics are null, not zero. Failed/incomplete boots and boots without observed swapchain and positive display FPS samples are not included in comparisons. Those indicators do not prove visible non-black frames. Medians across runs are reported without claiming
 a statistically significant speedup. The benchmark does not reset save data,
 control GPU temperature, or guarantee equivalent scenes.
 
