@@ -22,3 +22,18 @@ class RSXBatchTests(unittest.TestCase):
                           "[RSX vulkan] draw batching: 65536 draws in 16384 submissions"],True)
         self.assertEqual(result["activation"],"confirmed")
         self.assertEqual(result["draws_per_submission"],4)
+
+    def test_direct_present_is_opt_in(self):
+        env={}
+        configure(env,True,direct=True)
+        self.assertEqual(env["VK_DRAW_BATCH"],"1")
+        self.assertEqual(env["PS3RECOMP_VK_DIRECT_PRESENT"],"1")
+        self.assertEqual(env["PS3RECOMP_RSX_PRESENT_THREAD"],"0")
+        result=summarize(["[RSX vulkan] vkQueueSubmit (direct present) failed"],True,direct=True)
+        self.assertTrue(result["direct_present_requested"])
+        self.assertEqual(result["direct_present_activation"],"not_instrumented")
+        self.assertEqual(result["direct_submit_errors"],1)
+        configure(env,True)
+        self.assertEqual(env["PS3RECOMP_VK_DIRECT_PRESENT"],"0")
+        with self.assertRaises(ValueError):
+            configure(env,False,direct=True)

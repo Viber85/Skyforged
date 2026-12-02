@@ -1,5 +1,5 @@
 {
-  "version": "0.0.51",
-  "impact": "runtime",
-  "notes": "Add native Linux evdev fallback for port 0 when SDL has no mapped controller, hotplug scan, standardized button/axis mapping and bounded physical-input diagnostics. SDL remains first choice. Preserve 0.0.49 runtime. Enable proven batching and 50 us low-latency option for optimized dispatch launch with real SPURS; separate performance tests remain available. Incremental optimized build required; no PPU relift."
+  "version": "0.0.52",
+  "impact": "launcher",
+  "notes": "Add an isolated experimental RSX direct-present test on top of verified draw batching and 50 us low-latency profile. Preserve normal launch and controller backend. Compare guest flip intervals in the existing 100–120 s frame timeline; upstream direct path does not update standard FPS counters. Export requested settings and presentation errors without claiming activation from settings alone. No rebuild needed."
 }
