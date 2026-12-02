@@ -113,7 +113,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file):
     out.mkdir(mode=0o700)
     summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
                "driver": driver, "engine": "dispatch", "runtime": "optimized",
-               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; one-shot experimental startup Cross; manual virtual controller available; no replay or scene verification. FPS samples are not per-frame measurements. No automatic winner.",
+               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; bounded experimental startup Cross attempts; manual virtual controller available; no replay or scene verification. FPS samples are not per-frame measurements. No automatic winner.",
                "runs": [], "comparison": {}}
     def save():
         summary["comparison"] = comparison(summary["runs"])
