@@ -29,6 +29,7 @@ import frame_timeline
 import rsx_perf_profile
 import rsx_vertex_patch
 import rsx_batch_test
+from startup_confirm import StartupConfirm
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -193,7 +194,7 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False):
     if vertex_fast:
         color_retire=True
     if color_retire:
@@ -368,6 +369,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env["PS3RECOMP_USLEEP_SPIN_US"]="50" if low_latency else "0"
         print("Fast SPU discovery: discovery and policy trace enabled; allocator trace disabled; CPU sampling enabled." if fast_discovery else "Performance test: SPU discovery, policy and allocator trace disabled; CPU sampling enabled.",flush=True)
         print("Guest usleep yield threshold: "+env["PS3RECOMP_USLEEP_SPIN_US"]+" us",flush=True)
+    if auto_confirm and (mode != 'boot-assets' or pad_file is None):
+        raise ValueError('Startup confirmation requires a timed asset boot with virtual pad')
     if pad_file is not None:
         pad_file = Path(pad_file).resolve(strict=True)
         if len(os.fsencode(pad_file)) >= 512 or not pad_file.is_file():
@@ -376,6 +379,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Virtual controller port 0: ready for launcher button presses", flush=True)
     else:
         env.pop("PAD_FILE", None)
+    startup_confirm = StartupConfirm(pad_file) if auto_confirm else None
     if driver == "auto":
         env.pop("SDL_VIDEODRIVER", None)
     else:
@@ -488,6 +492,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 m_fps = re.search(r"display=([0-9.]+) guest=([0-9.]+)", line)
                 if m_fps and len(fps_samples)<3600:
                     fps_samples.append({"t": round(time.monotonic()-started, 2), "display": float(m_fps[1]), "guest": float(m_fps[2])})
+            if startup_confirm and "[RSX FPS]" in line and m_fps and not headless and swapchain:
+                startup_confirm.observe(now-started, display_fps=float(m_fps[1]))
             if "window disabled, continuing headless" in line:
                 headless = True
             if size < 16 * 1024 * 1024:
@@ -498,10 +504,14 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                 truncated = True
             if '[cellPad] PAD_FILE press ' in line and len(input_info['admitted_presses']) < 256:
                 input_info['admitted_presses'].append(line.strip().split('PAD_FILE press ', 1)[1][:20])
+                if startup_confirm:
+                    startup_confirm.observe(now-started, admitted_mask=input_info['admitted_presses'][-1])
             if any(tag in line for tag in ('[cellPad] SDL controller connected','[cellPad] SDL controller reconnected','[cellPad] evdev controller connected')) and len(input_info['physical_connections']) < 32:
                 input_info['physical_connections'].append(line.strip()[:250])
             if '[cellPad] physical input port 0 ' in line:
                 input_info['physical_input_observed']=True
+                if startup_confirm:
+                    startup_confirm.observe(now-started, manual=True)
                 if len(input_info['physical_input_samples'])<32:
                     input_info['physical_input_samples'].append(line.strip()[:250])
             if any(tag in line for tag in ('[cellPad] SDL scan:', '[cellPad] SDL unmapped', '[cellPad] SDL initialization failed', '[cellPad] evdev scan:', '[cellPad] SDL controller ')) and len(input_info['detection_messages'])<32:
@@ -565,6 +575,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
+    if startup_confirm:
+        input_info["startup_confirm"] = startup_confirm.report()
     summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
@@ -663,6 +675,7 @@ def main():
     parser.add_argument("--rsx-profiler", action="store_true")
     parser.add_argument("--rsx-color-retire-test", action="store_true")
     parser.add_argument("--rsx-vertex-test", action="store_true")
+    parser.add_argument("--auto-confirm-startup", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -675,7 +688,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
