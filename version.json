@@ -1,5 +1,5 @@
 {
-  "version": "0.0.54",
+  "version": "0.0.55",
   "impact": "runtime",
-  "notes": "Add optional reason-classified Vulkan batch flush counters and submit/wait timing; preserve synchronization semantics. Compare 512 vs 1024 operation limits with ordinary presentation, controller support, low latency and frame timeline. Keep prior optimized executable; incremental build required, no PPU relift."
+  "notes": "Classify 20 Vulkan begin call sites and add opt-in color feedback snapshot recording into the existing 512-operation batch, preserving memory barriers and resource lifetime flushes. Export actual snapshot activity and merged counters. Preserve 0.0.54 runtime. Normal launch unchanged. Incremental optimized build required; no PPU relift."
 }

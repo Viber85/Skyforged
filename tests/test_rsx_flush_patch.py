@@ -7,5 +7,6 @@ import rsx_flush_patch as p
 class FlushPatchTests(unittest.TestCase):
     def test_fail_closed(self):
         self.assertEqual(len(p.CALLS),16)
+        self.assertEqual(len(p.BEGIN_CALLS),20)
         with self.assertRaises(ValueError):
             p.transform("static void vk_eng_flush(void);")

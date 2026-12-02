@@ -76,3 +76,19 @@ class RSXBatchTests(unittest.TestCase):
         self.assertEqual(env["SKY_VK_FLUSH_PROFILE"],"0")
         with self.assertRaises(ValueError):
             configure(env,True,max_draws=2048)
+
+    def test_snapshot_batch_isolated_and_counters(self):
+        env={}
+        configure(env,True,flush_profile=True,snapshot_batch=True)
+        self.assertEqual(env["VK_DRAW_BATCH_MAX"],"512")
+        self.assertEqual(env["SKY_VK_BATCH_SNAPSHOT"],"1")
+        result=summarize(["[sky-vk-snapshot] color snapshot batching active",
+                          "[sky-vk-snapshot] batched=100 merged=90 final=0",
+                          "[sky-vk-snapshot] batched=200 merged=170 final=1"],True,flush_profile=True,snapshot_batch=True)
+        self.assertEqual(result["snapshot_batch"]["activation"],"confirmed")
+        self.assertEqual(result["snapshot_batch"]["merged"],170)
+        self.assertTrue(result["snapshot_batch"]["final"])
+        configure(env,True)
+        self.assertEqual(env["SKY_VK_BATCH_SNAPSHOT"],"0")
+        with self.assertRaises(ValueError):
+            configure(env,True,snapshot_batch=True)
