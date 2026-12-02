@@ -26,6 +26,7 @@ from spu_discovery import collect as discover_spu, update_catalog
 from cpu_probe import CPUProbe
 from native_profile import NativeProfile
 import frame_timeline
+import rsx_batch_test
 
 ADDR, SIZE, FP = 0x100B2480, 11136, 0x6B514E2ED3D9A6C6
 
@@ -190,7 +191,11 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False):
+    if rsx_batch:
+        if engine != 'dispatch':
+            raise ValueError('RSX batching requires the dispatch renderer.')
+        timeline_test=True
     if timeline_test:
         low_latency=True
     if low_latency:
@@ -283,6 +288,9 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if quiet_stall or (crash_debug and real_admission and mode == "boot-assets"):
         env.update(PS3RECOMP_VK_DUMP=str(out / "frame.ppm"), PS3RECOMP_VK_DUMP_EVERY="300")
     frame_timeline.configure(env,out/"frame_timeline.txt",timeline_test)
+    if timeline_test:
+        rsx_batch_test.configure(env,rsx_batch)
+        print("Vulkan draw batching: "+("requested (512 max)" if rsx_batch else "disabled control"),flush=True)
     if performance_test:
         # Keep the control test independent of inherited shell settings.
         env["PS3RECOMP_USLEEP_SPIN_US"]="50" if low_latency else "0"
@@ -479,7 +487,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Guest shader initialization not observed. Check CMake glslang and translation build flag; a rebuild may be required.", flush=True)
     print("Shader diagnostics: " + json.dumps(shaders), flush=True)
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -489,6 +497,12 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
                    counts=dict(counts), unknown_rsx=dict(rsx), missing_spu=dict(missing),
                    spin_functions=dict(spin), log_truncated=truncated, gameplay_verified=False)
     if timeline_test:
+        try:
+            with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
+                summary["rsx_batch"]=rsx_batch_test.summarize(lines,rsx_batch)
+            print("RSX batch: "+json.dumps(summary["rsx_batch"]),flush=True)
+        except OSError as error:
+            summary["rsx_batch"]={"requested":rsx_batch,"activation":"unavailable","reason":str(error)[:240]}
         try:
             trace=frame_timeline.summarize(out/"frame_timeline.txt")
         except (OSError,ValueError,RuntimeError) as error:
@@ -550,6 +564,7 @@ def main():
     parser.add_argument("--performance-test", action="store_true")
     parser.add_argument("--low-latency-test", action="store_true")
     parser.add_argument("--timeline-test", action="store_true")
+    parser.add_argument("--rsx-batch-test", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -562,7 +577,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 

@@ -1,0 +1,24 @@
+import sys
+import unittest
+from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
+from rsx_batch_test import configure,summarize
+
+class RSXBatchTests(unittest.TestCase):
+    def test_isolated_settings(self):
+        env={"PS3RECOMP_VK_DIRECT_PRESENT":"1","PS3RECOMP_RSX_PRESENT_THREAD":"1"}
+        configure(env,True)
+        self.assertEqual(env["VK_DRAW_BATCH"],"1")
+        self.assertEqual(env["VK_DRAW_BATCH_MAX"],"512")
+        self.assertEqual(env["PS3RECOMP_VK_DIRECT_PRESENT"],"0")
+        self.assertEqual(env["PS3RECOMP_RSX_PRESENT_THREAD"],"0")
+        configure(env,False)
+        self.assertEqual(env["VK_DRAW_BATCH"],"0")
+
+    def test_runtime_confirmation(self):
+        self.assertEqual(summarize([],True)["activation"],"not_observed")
+        self.assertEqual(summarize(["[RSX vulkan] draw batching: no host-coherent ring memory, staying off"],True)["activation"],"unavailable")
+        result=summarize(["[RSX vulkan] draw batching: on (up to 512 draws per submission)",
+                          "[RSX vulkan] draw batching: 65536 draws in 16384 submissions"],True)
+        self.assertEqual(result["activation"],"confirmed")
+        self.assertEqual(result["draws_per_submission"],4)

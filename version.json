@@ -1,5 +1,5 @@
 {
-  "version": "0.0.49",
-  "impact": "runtime",
-  "notes": "Expand existing SPU batch using independently unique entry/PC signature pairs even when LS entries are reused. Reject loss of prior native coverage and retain previous runtime. Add optional 300-second low-latency frame timeline test with 100–120 s capture and bounded summary. No new module boundaries guessed. Incremental optimized build required; no PPU relift."
+  "version": "0.0.50",
+  "impact": "launcher",
+  "notes": "Opt-in RSX draw batching test using pinned Vulkan backend VK_DRAW_BATCH=1, max 512. Keep low-latency and 100–120 s timeline; isolate direct-present/present-thread options and report actual backend activation. Runtime unchanged; no rebuild required."
 }
