@@ -156,9 +156,18 @@ def worker(action, path, jobs, selected_run='', disc='', update='', seconds=30, 
             elif action in ('autobench','autobench-repeat'):
                 if seconds not in (180,300):
                     raise ValueError('AutoBench needs a 180 or 300 second boot duration.')
-                command([sys.executable, ROOT / 'tools/autobench.py', run, '--elf', path,
-                         '--seconds', seconds, '--driver', driver,
-                         '--pairs', 3 if action == 'autobench-repeat' else 1])
+                with tempfile.TemporaryDirectory(prefix='pad-', dir=LOCAL) as directory:
+                    pad = Path(directory) / 'pad.txt'
+                    pad.touch(mode=0o600)
+                    with LOCK:
+                        PAD_PATH = pad
+                    try:
+                        command([sys.executable, ROOT / 'tools/autobench.py', run, '--elf', path,
+                                 '--seconds', seconds, '--driver', driver, '--pad-file', pad,
+                                 '--pairs', 3 if action == 'autobench-repeat' else 1])
+                    finally:
+                        with LOCK:
+                            PAD_PATH = None
             elif action in BOOT_ACTIONS:
                 args = [sys.executable, ROOT / 'tools/boot_probe.py', action, run, '--elf', path, '--disc', disc, '--update', update, '--seconds', seconds, '--driver', driver, '--engine', engine, '--variant', variant]
                 if detailed == 'on':
@@ -397,7 +406,7 @@ const runActions=['autobench','autobench-repeat','validate','spu','compile-first
 let restored=false, restarting=false;
 for(const b of document.querySelectorAll('[data-pad]')){b.disabled=true;b.onclick=()=>post('pad-press',{button:b.dataset.pad}).then(refresh)}
 async function installUpdate(){if(confirm('Install the checked Skyforged update and restart? Local builds and assets are preserved.'))await post('update-install').then(refresh)}
-const bootActions=['boot-empty','boot-assets','launch-game'];
+const bootActions=['autobench','autobench-repeat','boot-empty','boot-assets','launch-game'];
 const taskRows={};
 for(const [key,name] of Object.entries(tasks)){
  const row=document.createElement('div');row.className='taskrow';
