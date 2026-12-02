@@ -1,5 +1,5 @@
 {
-  "version": "0.0.56",
+  "version": "0.0.57",
   "impact": "runtime",
-  "notes": "Opt-in merge of fresh color target layout transition and clear into an already open 512-operation batch, preserving memory barriers and existing resource lifetime flushes. Track total and merged initializations. Snapshot and direct presentation disabled for this experiment. Keep 0.0.55 fallback; no PPU relift; incremental runtime build required."
+  "notes": "Experimental deferred release of standalone texture objects until the current batch fence completes. Keep existing color-target init batching, 512 limit and normal presentation. Bound queue to 32 textures and 64 MiB actual allocation requirements, preserve original destruction path for all other resources and disable deferral after submission failure. Export queued/freed/peak/pending counters. Keep 0.0.56 fallback; incremental build required."
 }

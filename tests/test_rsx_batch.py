@@ -110,3 +110,17 @@ class RSXBatchTests(unittest.TestCase):
         self.assertEqual(env["SKY_VK_BATCH_COLOR_INIT"],"0")
         with self.assertRaises(ValueError):
             configure(env,True,flush_profile=True,color_init=True,snapshot_batch=True)
+
+    def test_texture_retirement_isolated_and_counters(self):
+        env={}
+        configure(env,True,flush_profile=True,color_init=True,texture_retire=True)
+        self.assertEqual(env["SKY_VK_RETIRE_TEXTURE"],"1")
+        self.assertEqual(env["SKY_VK_BATCH_COLOR_INIT"],"1")
+        result=summarize(["[sky-vk-retire] texture retirement active",
+                          "[sky-vk-retire] queued=100 freed=95 peak_count=16 peak_bytes=1048576 pending=5 failed=0 final=0"],True,flush_profile=True,color_init=True,texture_retire=True)
+        self.assertEqual(result["texture_retire"]["activation"],"confirmed")
+        self.assertEqual(result["texture_retire"]["pending"],5)
+        configure(env,True)
+        self.assertEqual(env["SKY_VK_RETIRE_TEXTURE"],"0")
+        with self.assertRaises(ValueError):
+            configure(env,True,texture_retire=True)
