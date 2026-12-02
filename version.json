@@ -1,5 +1,5 @@
 {
-  "version": "0.0.67",
+  "version": "0.0.68",
   "impact": "launcher",
-  "notes": "AutoBench experimental startup confirmation: queue one virtual Cross after observed positive display FPS for a 10-second delay; manual input takes precedence. Record send timing and PAD_FILE admission in boot and suite reports. No screen recognition, no repeated presses, no runtime rebuild. Timing requires target validation."
+  "notes": "AutoBench startup retries: independent timer, up to five virtual Cross presses during seconds 28–55 after display readiness, wait for pad consumption, stop on cache mount/GameData success or headless fallback. Report queued attempts and observed admissions. Heuristic based on prior boot logs; screen progression unverified. No runtime rebuild."
 }
