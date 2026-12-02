@@ -1,5 +1,5 @@
 {
-  "version": "0.0.64",
-  "impact": "runtime",
-  "notes": "Opt-in vertex preparation fast path on the same batch512/color-init/color-retirement/profiling configuration as 0.0.63. Initialize only shader-used attributes in a dedicated draw-engine plan; reserve and populate sequential array references in bulk; skip remap hashing for a single non-indexed non-inline array range where keys are unique. Preserve all guest-memory reads, inline packing, indexed and multi-range remapping and original fallback. Periodic activation counters in RSX profile. No cross-draw vertex cache, no SPU or Vulkan ordering changes. Retain previous runtime; incremental optimized build required."
+  "version": "0.0.65",
+  "impact": "launcher",
+  "notes": "Experimental AutoBench: same optimized binary A/B (color retirement control vs vertex fast candidate), 2 or 6 timed boots, alternating order for repeated pairs, local aggregate JSON/ZIP with RSX/FPS/trace metrics. Native and browser UI. Requires the 0.0.64 optimized runtime to be built once if not already present. No automatic input replay, game-state reset, upload or runtime changes. See docs/autobench.md."
 }
