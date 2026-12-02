@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Local A/B benchmark of the opt-in vertex path; never uploads game data."""
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+import time
+import uuid
+import zipfile
+
+TOOLS = Path(__file__).resolve().parent
+MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-vertex-test"}
+WINDOW = (100, 120)
+
+def read_json(path):
+    with path.open(encoding="utf-8") as f:
+        return json.load(f)
+
+def write_json(path, value):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+def number(v):
+    return type(v) in (float, int) and math.isfinite(v) and v >= 0
+
+def median(values):
+    values = [v for v in values if number(v)]
+    return round(statistics.median(values), 4) if values else None
+
+def collect(folder, seconds, arm, rc):
+    status = read_json(folder / "boot_status.json")
+    fps = read_json(folder / "fps_samples.json")
+    profile = read_json(folder / "rsx_performance_report.json")
+    timeline = read_json(folder / "frame_timeline_report.json")
+    if status.get("boot_id") != folder.name or fps.get("boot_id") != folder.name or fps.get("partial"):
+        raise ValueError("Missing or stale boot report")
+    expected = MODES[arm][2:]
+    if status.get("diagnostics_mode") != expected or status.get("runtime_variant") != "optimized":
+        raise ValueError("Unexpected boot configuration")
+    samples = [s for s in fps.get("samples", []) if number(s.get("t")) and WINDOW[0] <= s["t"] < WINDOW[1]]
+    stages = {s["stage"]: s for s in profile.get("stages", [])}
+    def stage_metric(stage, field):
+        value = stages.get(stage, {}).get(field)
+        return value if number(value) else None
+    def trace_metric(key):
+        value = timeline.get(key, {}).get("median_interval_ms")
+        return value if timeline.get("status") == "completed" and number(value) and value > 0 else None
+    elapsed = status.get("elapsed_seconds")
+    vertex = profile.get("vertex_fast")
+    observed = isinstance(vertex, dict) and number(vertex.get("draws")) and vertex["draws"] > 0
+    complete = (rc == 0 and status.get("shutdown_reason") == "time_limit"
+                and status.get("timed_out") is True and not status.get("forced_kill")
+                and not status.get("headless_fallback") and not status.get("log_truncated")
+                and number(elapsed) and elapsed >= seconds
+                and "Guest PPU entry running" in status.get("milestones", [])
+                and profile.get("status") == "observed"
+                and (observed if arm == "candidate" else vertex is None))
+    metrics = {
+        "host_fps_sample_median_100_120s": median([s.get("display") for s in samples]),
+        "guest_fps_sample_median_100_120s": median([s.get("guest") for s in samples]),
+        "guest_flip_median_ms": trace_metric("guest_flips"),
+        "host_present_median_ms": trace_metric("host_presents"),
+        "vertex_prepare_mean_cpu_us": stage_metric("vertex_prepare", "mean_cpu_us"),
+        "vertex_prepare_mean_wall_us": stage_metric("vertex_prepare", "mean_wall_us"),
+        "fence_wait_mean_wall_us": stage_metric("fence_wait", "mean_wall_us"),
+        "fence_wait_calls_per_second": (round(stage_metric("fence_wait", "calls") / elapsed, 4)
+           if number(elapsed) and elapsed > 0 and stage_metric("fence_wait", "calls") is not None else None),
+    }
+    return {"arm": arm, "boot_id": folder.name, "complete": complete,
+            "return_code": rc, "shutdown_reason": status.get("shutdown_reason"),
+            "elapsed_seconds": elapsed, "fps_window_samples": len(samples),
+            "trace_status": timeline.get("status"), "trace_dropped": timeline.get("dropped"),
+            "vertex_fast": vertex, "metrics": metrics,
+            "scene_verified": False}
+
+def comparison(rows):
+    results = {}
+    groups = {arm: [r for r in rows if r["arm"] == arm and r.get("complete")] for arm in MODES}
+    for key in sorted({k for r in rows for k in r.get("metrics", {})}):
+        def vals(arm):
+            return [r["metrics"].get(key) for r in groups[arm]
+                    if not (key in ("guest_flip_median_ms", "host_present_median_ms")
+                            and r.get("trace_dropped") != 0)]
+        a, b = vals("control"), vals("candidate")
+        x, y = median(a), median(b)
+        results[key] = {"control": x, "candidate": y,
+                        "control_n": sum(number(v) for v in a),
+                        "candidate_n": sum(number(v) for v in b),
+                        "delta_percent": round((y-x)/x*100, 2) if x and y is not None else None}
+    return results
+
+def run_suite(run, elf, seconds, pairs, driver):
+    run = run.resolve(strict=True)
+    elf = Path(elf).expanduser().resolve(strict=True)
+    runtime = read_json(run / "optimized_runtime_status.json")
+    if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_vertex_profile") != "vertex-active-plan-v1":
+        raise ValueError("Build optimized runtime from 0.0.64 or later before AutoBench")
+    out = run / ("autobench-" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
+    out.mkdir(mode=0o700)
+    summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
+               "driver": driver, "engine": "dispatch", "runtime": "optimized",
+               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; no controller replay or scene verification. FPS samples are not per-frame measurements. No automatic winner.",
+               "runs": [], "comparison": {}}
+    def save():
+        summary["comparison"] = comparison(summary["runs"])
+        write_json(out / "autobench_report.json", summary)
+    save()
+    # Alternate order to reduce systematic warm-up bias.
+    try:
+        for i in range(pairs):
+            order = ("control", "candidate") if i % 2 == 0 else ("candidate", "control")
+            for arm in order:
+                print(f"AutoBench pair {i+1}/{pairs}: {arm} ({seconds}s)", flush=True)
+                before = {p.name for p in run.glob("boot-*") if p.is_dir()}
+                cmd = [sys.executable, str(TOOLS / "boot_probe.py"), "boot-assets", str(run),
+                       "--elf", str(elf), "--seconds", str(seconds), "--driver", driver,
+                       "--engine", "dispatch", "--variant", "optimized", "--real-admission", MODES[arm]]
+                # Same process group as launcher so its existing Cancel stops both processes.
+                rc = subprocess.run(cmd, check=False).returncode
+                new = [p for p in run.glob("boot-*") if p.is_dir() and p.name not in before]
+                try:
+                    if len(new) != 1:
+                        raise ValueError("Expected exactly one new boot directory")
+                    row = collect(new[0], seconds, arm, rc)
+                except (OSError, ValueError, KeyError, TypeError) as e:
+                    row = {"arm": arm, "complete": False, "return_code": rc,
+                           "error": str(e), "boot_id": new[0].name if len(new) == 1 else None}
+                summary["runs"].append(row)
+                save()
+                if not row.get("complete"):
+                    print("AutoBench stopped: incomplete or invalid run. Inspect report and local boot logs.", flush=True)
+                    summary["state"] = "incomplete"
+                    save()
+                    return out, False
+        summary["state"] = "completed"
+        save()
+        return out, True
+    finally:
+        # Only the aggregate JSON is bundled, never raw logs, game files or generated code.
+        if summary["state"] == "running":
+            summary["state"] = "incomplete"
+            save()
+        with zipfile.ZipFile(out / "autobench_report.zip", "w", compression=zipfile.ZIP_DEFLATED) as z:
+            z.write(out / "autobench_report.json", "autobench_report.json")
+        print("AutoBench report: " + str(out / "autobench_report.zip"), flush=True)
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("run", type=Path)
+    p.add_argument("--elf", required=True)
+    p.add_argument("--seconds", type=int, choices=(180,300), default=180)
+    p.add_argument("--pairs", type=int, choices=(1,3), default=1)
+    p.add_argument("--driver", choices=("x11","wayland","auto"), default="x11")
+    a = p.parse_args()
+    try:
+        _, ok = run_suite(a.run, a.elf, a.seconds, a.pairs, a.driver)
+    except (OSError, ValueError, RuntimeError) as e:
+        p.exit(1, f"AutoBench: {e}\n")
+    if not ok:
+        p.exit(1, "AutoBench incomplete\n")
+
+if __name__ == "__main__":
+    main()
