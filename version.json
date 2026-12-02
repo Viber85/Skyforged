@@ -1,5 +1,5 @@
 {
-  "version": "0.0.65",
+  "version": "0.0.66",
   "impact": "launcher",
-  "notes": "Experimental AutoBench: same optimized binary A/B (color retirement control vs vertex fast candidate), 2 or 6 timed boots, alternating order for repeated pairs, local aggregate JSON/ZIP with RSX/FPS/trace metrics. Native and browser UI. Requires the 0.0.64 optimized runtime to be built once if not already present. No automatic input replay, game-state reset, upload or runtime changes. See docs/autobench.md."
+  "notes": "AutoBench parity fix: provide the same virtual PAD_FILE as ordinary boot tests, enable launcher controller presses during each arm, clear pending commands before the next boot. Record input and display evidence, reject missing swapchain or positive display samples. No native rebuild. Black-screen root cause still requires target confirmation."
 }
