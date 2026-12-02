@@ -6,30 +6,34 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"tools"))
 from startup_confirm import StartupConfirm
 
 class StartupConfirmTests(unittest.TestCase):
-    def test_one_shot(self):
+    def test_bounded_retries_and_boundary(self):
         with tempfile.TemporaryDirectory() as d:
             pad=Path(d)/"pad.txt"
             pad.touch()
             test=StartupConfirm(pad)
-            test.observe(1,display_fps=0)
-            test.observe(5,display_fps=20)
-            test.observe(14,display_fps=20)
+            test.tick(28)
             self.assertEqual(pad.read_text(),"")
-            test.observe(15,display_fps=20)
+            test.observe_line("window swapchain 1280x720",29)
+            test.tick(29)
             self.assertEqual(pad.read_text(),"0x4000 12\n")
+            test.tick(35)
+            self.assertEqual(test.report()["attempts_s"],[29])
             pad.write_text("")
-            test.observe(16,admitted_mask="0x4000")
-            test.observe(30,display_fps=20)
+            test.observe_line("[cellPad] PAD_FILE press 0x4000",35)
+            test.tick(36)
+            self.assertEqual(test.report()["attempts_s"],[29,36])
+            pad.write_text("")
+            test.observe_line("[cellSysutil] SysCacheMount: host cache dir ready",37)
+            test.tick(42)
             self.assertEqual(pad.read_text(),"")
-            self.assertTrue(test.report()["admitted"])
+            self.assertEqual(test.report()["state"],"startup_boundary_observed")
 
-    def test_manual(self):
+    def test_deadline(self):
         with tempfile.TemporaryDirectory() as d:
             pad=Path(d)/"pad.txt"
             pad.touch()
             test=StartupConfirm(pad)
-            test.observe(5,display_fps=20)
-            test.observe(8,manual=True)
-            test.observe(20,display_fps=20)
+            test.observe_line("[RSX FPS] display=20 guest=20",56)
+            test.tick(56)
             self.assertEqual(pad.read_text(),"")
-            self.assertEqual(test.report()["state"],"manual_input_observed")
+            self.assertEqual(test.report()["state"],"startup_window_expired")
