@@ -44,3 +44,22 @@ jobs:
           source.with_name("sky_inflight_ci.c").write_text(patched)
           PY
           cc -std=gnu17 -fsyntax-only -DPS3RECOMP_RSX_VULKAN -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video $(pkg-config --cflags sdl2 vulkan) local/ps3recomp/libs/video/sky_inflight_ci.c
+
+      - name: Validate benchmark vertex worker and window overlay
+        run: |
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          import rsx_flush_patch as flush
+          import rsx_perf_profile as perf
+          import rsx_inflight_patch as flight
+          import rsx_vertex_patch as vertex
+          import rsx_benchmark_patch as bench
+          sdk=Path("local/ps3recomp")
+          vk=sdk/bench.VULKAN
+          eng=sdk/bench.ENGINE
+          vk.with_name("sky_benchmark_vk_ci.c").write_text(bench.transform_vulkan(flight.transform(perf.transform(flight.SOURCE,flush.transform(vk.read_text())))))
+          eng.with_name("sky_benchmark_engine_ci.c").write_text(perf.transform(bench.ENGINE,bench.transform_engine(vertex.transform(eng.read_text()))))
+          PY
+          cc -std=gnu17 -fsyntax-only -pthread -DPS3RECOMP_RSX_VULKAN -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video $(pkg-config --cflags sdl2 vulkan) local/ps3recomp/libs/video/sky_benchmark_vk_ci.c
+          cc -std=gnu17 -fsyntax-only -pthread -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video local/ps3recomp/libs/video/sky_benchmark_engine_ci.c
+          python -m unittest discover -s tests -p test_benchmark_scene.py
