@@ -279,8 +279,9 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     write_report(out,"session_status.json",{"boot_id":out.name,"state":"starting","runtime_variant":variant,"runtime_patch":report.get("runtime_patch")})
     checkpoint = benchmark_checkpoint.prepare(run,out,checkpoint_id) if checkpoint_id is not None else None
     env, library_info = game_library_env(binary, os.environ.copy(), out / 'shader-libs')
-    if checkpoint:
+    if full_boot_input or checkpoint:
         env['PS3_GAMEDATA_ROOT'] = str(out/'gamedata')
+    if checkpoint:
         if len(os.fsencode(str(out/'gamedata'/benchmark_checkpoint.REL))) >= 1024:
             raise ValueError('Checkpoint path exceeds runtime save path capacity')
         print('Benchmark checkpoint isolated: '+checkpoint['id'][:12],flush=True)
