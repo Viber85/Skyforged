@@ -116,6 +116,23 @@ class AutoBenchTests(unittest.TestCase):
             (folder/"boot_status.json").write_text(json.dumps(status))
             self.assertFalse(bench.collect(folder,180,"candidate",0,"descriptor-memo")["complete"])
 
+    def test_single_present_requires_isolated_activity(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            self.fixture(folder,"candidate")
+            status=json.loads((folder/"boot_status.json").read_text())
+            status.update(diagnostics_mode="rsx-single-present-test",
+                single_present={"observed":True,"pending":128,"counter":0,"skipped":0,"ambiguous":0})
+            (folder/"boot_status.json").write_text(json.dumps(status))
+            self.assertTrue(bench.collect(folder,180,"candidate",0,"single-present")["complete"])
+            status["single_present"]["pending"]=0
+            (folder/"boot_status.json").write_text(json.dumps(status))
+            self.assertFalse(bench.collect(folder,180,"candidate",0,"single-present")["complete"])
+            status["single_present"]["counter"]=128
+            status["descriptor_memo"]={"hits":1,"misses":1}
+            (folder/"boot_status.json").write_text(json.dumps(status))
+            self.assertFalse(bench.collect(folder,180,"candidate",0,"single-present")["complete"])
+
     def test_missing_display(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
