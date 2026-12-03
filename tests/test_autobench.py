@@ -60,6 +60,45 @@ class AutoBenchTests(unittest.TestCase):
             with zipfile.ZipFile(path) as z:
                 self.assertEqual(z.namelist(),["boot-one/boot.log"])
 
+    def test_recover_shutdown_overflow(self):
+        menu={"recording_schema":3,"boundary_s":0.0,"attempts_s":[],
+              "menu_expected":0,"menu_failed":False,"recording_overflow":True,
+              "menu_recorded":[{"offset_s":5.722,"button":"start"},
+                               {"offset_s":298.245,"button":"triangle"}],
+              "admissions":[{"t":5.722,"mask":"0x0008"},{"t":298.244,"mask":"0x1000"},
+                            {"t":300.214,"mask":"0x8000"}]}
+        recorded,late=bench.recover_shutdown_recording(menu)
+        self.assertEqual(recorded,menu["menu_recorded"])
+        self.assertEqual(late,1)
+        menu["admissions"][1]["mask"]="0x4000"
+        with self.assertRaises(ValueError):
+            bench.recover_shutdown_recording(menu)
+        menu["admissions"][1]["mask"]="0x1000"
+        menu["admissions"][-1]["t"]=299.0
+        with self.assertRaises(ValueError):
+            bench.recover_shutdown_recording(menu)
+
+    def test_restore_local_recording_and_preserve_existing(self):
+        with tempfile.TemporaryDirectory() as d:
+            run=Path(d)
+            folder=run/"boot-source"
+            folder.mkdir()
+            self.fixture(folder)
+            status=json.loads((folder/"boot_status.json").read_text())
+            status.update(duration_limit=300,elapsed_seconds=303,requested_driver="x11",return_code=0,
+                input={"startup_confirm":{"recording_schema":3,"boundary_s":0.0,"attempts_s":[],
+                    "menu_expected":0,"menu_failed":False,"recording_overflow":True,
+                    "menu_recorded":[{"offset_s":5.722,"button":"start"}],
+                    "admissions":[{"t":5.722,"mask":"0x0008"},{"t":300.214,"mask":"0x8000"}]}})
+            (folder/"boot_status.json").write_text(json.dumps(status))
+            profile=run/"sequence.json"
+            meta=run/"sequence_meta.json"
+            self.assertFalse(bench.restore_full_boot(run,None,profile,meta,"wayland"))
+            self.assertTrue(bench.restore_full_boot(run,None,profile,meta,"x11"))
+            self.assertEqual(json.loads(profile.read_text()),[{"offset_s":5.722,"button":"start"}])
+            self.assertEqual(json.loads(meta.read_text())["ignored_shutdown_presses"],1)
+            self.assertFalse(bench.restore_full_boot(run,None,profile,meta,"x11"))
+
     def test_missing_display(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
