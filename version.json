@@ -1,5 +1,5 @@
 {
-  "version": "0.0.73",
+  "version": "0.0.74",
   "impact": "launcher",
-  "notes": "Maintenance: dedicated scrollable Build page, navigation and persistent Cancel during compilation, collapsible log, result summary without restart, changed-row monitor refresh. Move historical tools to Advanced, simplify desktop diagnostics, group web experiments, filter runtime choices through shared registry and expose the existing pre-inflight backup. Preserve local builds, assets and recordings. No new runtime rebuild if already on 0.0.72."
+  "notes": "Benchmark Checkpoint Manager: pin a completed boot's Heavenly Sword save, verify SHA-256 manifest and create an independent save copy per AutoBench boot via PS3_GAMEDATA_ROOT. Separate recordings for each checkpoint; preserve original saves and legacy recording. Cutscene and scene detection not implemented. No new runtime build required if 0.0.72 is already built."
 }
