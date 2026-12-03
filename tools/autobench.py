@@ -13,6 +13,7 @@ import time
 import uuid
 import zipfile
 import virtual_pad
+import benchmark_checkpoint
 import rsx_inflight_patch
 from startup_confirm import MAX_COMMANDS, MAX_OFFSET
 
@@ -90,6 +91,7 @@ def collect(folder, seconds, arm, rc):
             "startup_confirm": status.get("input", {}).get("startup_confirm"),
             "trace_status": timeline.get("status"), "trace_dropped": timeline.get("dropped"),
             "vertex_fast": vertex, "inflight": flight, "metrics": metrics,
+            "benchmark_checkpoint": status.get("benchmark_checkpoint"),
             "scene_verified": False}
 
 def comparison(rows):
@@ -130,13 +132,18 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
     runtime = read_json(run / "optimized_runtime_status.json")
     if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_inflight_profile") != rsx_inflight_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.72 or later before AutoBench")
-    profile_path = run / "autobench_menu_sequence.json"
+    checkpoint = benchmark_checkpoint.current(run)
+    checkpoint_id = checkpoint["id"] if checkpoint else None
+    # Keep legacy recordings untouched; a pinned save has its own input sequence.
+    profile_path = run / "autobench_menu_sequence.json" if not checkpoint else run/"benchmark_checkpoint"/checkpoint_id/"menu_sequence.json"
     sequence = None
-    metadata_path = run / "autobench_menu_sequence_meta.json"
+    metadata_path = run / "autobench_menu_sequence_meta.json" if not checkpoint else profile_path.with_name("menu_sequence_meta.json")
+    if checkpoint and not learn_menu and not profile_path.is_file():
+        raise ValueError("Record full session once with the pinned checkpoint before running A/B")
     if not learn_menu and profile_path.is_file():
         sequence = valid_sequence(read_json(profile_path))
         metadata = read_json(metadata_path) if metadata_path.is_file() else {}
-        if len(sequence) <= 20 and metadata.get("schema") != 2:
+        if not checkpoint and len(sequence) <= 20 and metadata.get("schema") != 2:
             # Old profiles silently stopped at twenty commands. Recover only
             # from the matching original learning boot, never an A/B replay.
             from autobench_history import recover_learning
@@ -156,11 +163,12 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
     out.mkdir(mode=0o700)
     summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
                "driver": driver, "engine": "dispatch", "runtime": "optimized",
-               "note": "Same binary A/B, control=color retirement, candidate=two-bank capacity-driven inflight (vertex fast off in both). Shared game workspace and caches; bounded experimental startup Cross attempts; full timed virtual input replay; scene verification absent. FPS samples are not per-frame measurements. No automatic winner.",
+               "note": "Same binary A/B, control=color retirement, candidate=two-bank capacity-driven inflight (vertex fast off in both). Shared asset workspace and caches; pinned save copies isolated when configured; bounded experimental startup Cross attempts; full timed virtual input replay; scene verification absent. FPS samples are not per-frame measurements. No automatic winner.",
                "runs": [], "comparison": {}}
     def save():
         summary["comparison"] = comparison(summary["runs"])
         write_json(out / "autobench_report.json", summary)
+    summary["benchmark_checkpoint"] = checkpoint
     summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
     save()
     # Alternate order to reduce systematic warm-up bias.
@@ -176,6 +184,8 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
                        "--elf", str(elf), "--seconds", str(seconds), "--driver", driver,
                        "--engine", "dispatch", "--variant", "optimized", "--real-admission",
                        "--pad-file", str(pad_file), "--auto-confirm-startup", MODES[arm]]
+                if checkpoint_id:
+                    cmd.extend(["--benchmark-checkpoint",checkpoint_id])
                 if learn_menu:
                     cmd.append("--learn-menu")
                     print("AutoBench: use virtual Controller buttons throughout the entire boot, including gameplay and cutscene skips. Let the timed boot finish.", flush=True)
@@ -191,6 +201,11 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
                 except (OSError, ValueError, KeyError, TypeError) as e:
                     row = {"arm": arm, "complete": False, "return_code": rc,
                            "error": str(e), "boot_id": new[0].name if len(new) == 1 else None}
+                if checkpoint_id:
+                    proof=row.get("benchmark_checkpoint") or {}
+                    if proof.get("id")!=checkpoint_id or proof.get("isolated") is not True or proof.get("initial_hash_verified") is not True:
+                        row["complete"]=False
+                        row["error"]="Checkpoint identity or isolation not verified"
                 menu = row.get("startup_confirm") or {}
                 if sequence and (menu.get("menu_failed") or menu.get("menu_admitted") != len(sequence)):
                     row["complete"] = False
