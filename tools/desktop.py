@@ -55,7 +55,7 @@ class Window(QMainWindow):
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
         self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("Frame timeline (100–120 s)","timeline-test"),("Frames in flight (experimental)","rsx-inflight-test"),("RSX performance profiler","rsx-profiler")],"quiet-stall")
         for label,action in (("Boot test with assets","boot-assets"),("Launch game","launch-game")): self.button(p,label,action)
-        p=self.pages["AutoBench"]; info=QLabel("Repeatability A/A: identical synchronous color-retirement profiles. Frames in Flight and Vertex Fast disabled. Use 300 s, record all virtual Controller inputs manually from startup, including initial Cross and cutscene skips. Choose an isolated A/B experiment: host single present or shader analysis memo, enabled only in B. Both require the new O1 runtime, fixed 1280x720, and matching FMV/level markers. Gameplay is not visually verified. Results stay local."); info.setWordWrap(True); p.addWidget(info)
+        p=self.pages["AutoBench"]; info=QLabel("Repeatability A/A: identical synchronous color-retirement profiles. Frames in Flight and Vertex Fast disabled. Use 300 s, record all virtual Controller inputs manually from startup, including initial Cross and cutscene skips. Confirm Single Present with three alternating pairs, or compare Pipeline Memo with Single Present active in both arms. Guest flip cadence is primary. Inspect visuals during each run. Both require the new O1 runtime, fixed 1280x720, and matching FMV/level markers. Gameplay is not visually verified. Results stay local."); info.setWordWrap(True); p.addWidget(info)
         self.checkpoint_status=QLabel("No checkpoint pinned"); self.checkpoint_status.setWordWrap(True); p.addWidget(self.checkpoint_status)
         self.combo(p,"checkpoint_boot","Checkpoint source (finished boot)",[],"")
         self.pin_button=self.button(p,"Create benchmark checkpoint","checkpoint-pin")
@@ -64,6 +64,8 @@ class Window(QMainWindow):
         self.button(p,"Run A/A (2 boots)","autobench")
         self.button(p,"Run repeated A/A (6 boots)","autobench-repeat")
         self.button(p,"Run single present A/B (2 boots)","autobench-single-present")
+        self.button(p,"Confirm single present A/B (6 boots)","autobench-single-repeat")
+        self.button(p,"Run single present + pipeline A/B (2 boots)","autobench-single-pipeline")
         self.button(p,"Run pipeline memo A/B (2 boots)","autobench-pipeline-memo")
         self.button(p,"Open results","open")
         p=self.pages["Controllers"]; self.button(p,"Detect & test controller","controller-test"); self.button(p,"Test vibration","controller-rumble"); self.button(p,"Test controller in game (300 s)","rsx-batch-test"); self.padinfo=QLabel(); p.addWidget(self.padinfo); grid=QGridLayout(); p.addLayout(grid); self.pads=[]
