@@ -1,5 +1,5 @@
 {
-  "version": "0.0.82",
-  "impact": "launcher",
-  "notes": "Single Present batch cap 512 versus 1024 A/B. Synchronous color retirement in both arms; other experiments disabled. Validate observed limits, flush errors and buffer/descriptor high water; add per-reason flush diagnostics. Guest cadence remains primary. Existing 0.0.80 optimized runtime and recording reusable. 2048 requires runtime changes and is not enabled. Normal gameplay defaults unchanged."
+  "version": "0.0.83",
+  "impact": "runtime",
+  "notes": "Optional Vulkan GPU timestamp profiling diagnostic A/B on Single Present batch 512. Sample main batches by flush reason, one-shot commands, present readback and swapchain blit; read queries after existing fences without query WAIT. Report GPU spans and host fence waits separately in shared post-FMV window. A/B measures profiling overhead, not speedup. Other experiments off. Incremental optimized O1 build required; pre-profiler backup and existing input recordings preserved. Target query support and visual correctness unverified."
 }
