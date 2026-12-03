@@ -29,6 +29,7 @@ import frame_timeline
 import rsx_perf_profile
 import rsx_vertex_patch
 import rsx_inflight_patch
+import benchmark_checkpoint
 from runtime_registry import RUNTIMES, runtime_paths
 import rsx_batch_test
 from startup_confirm import StartupConfirm
@@ -196,7 +197,9 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False, checkpoint_id=None):
+    if checkpoint_id is not None and mode != 'boot-assets':
+        raise ValueError('Benchmark checkpoint requires a timed asset boot')
     if inflight and vertex_fast:
         raise ValueError('Choose one experimental renderer path')
     if vertex_fast or inflight:
@@ -274,7 +277,13 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     out = run / ("boot-" + time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(3).hex())
     out.mkdir()
     write_report(out,"session_status.json",{"boot_id":out.name,"state":"starting","runtime_variant":variant,"runtime_patch":report.get("runtime_patch")})
+    checkpoint = benchmark_checkpoint.prepare(run,out,checkpoint_id) if checkpoint_id is not None else None
     env, library_info = game_library_env(binary, os.environ.copy(), out / 'shader-libs')
+    if checkpoint:
+        env['PS3_GAMEDATA_ROOT'] = str(out/'gamedata')
+        if len(os.fsencode(str(out/'gamedata'/benchmark_checkpoint.REL))) >= 1024:
+            raise ValueError('Checkpoint path exceeds runtime save path capacity')
+        print('Benchmark checkpoint isolated: '+checkpoint['id'][:12],flush=True)
     env, gpu_info = prefer_host_radv(env)
     library_info['vulkan_driver'] = gpu_info
     print("Runtime libraries: " + json.dumps(library_info), flush=True)
@@ -650,6 +659,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             print("SPU discovery: "+json.dumps(summary["spu_discovery"]),flush=True)
     except (OSError, ValueError, RuntimeError) as error:
         print("SPU signature scan unavailable: " + str(error), flush=True)
+    if checkpoint:
+        summary["benchmark_checkpoint"] = checkpoint
     write_report(out, "boot_status.json", summary)
     write_report(run, "boot_status.json", summary)
     try:
@@ -696,6 +707,7 @@ def main():
     parser.add_argument("--auto-confirm-startup", action="store_true")
     parser.add_argument("--learn-menu", action="store_true")
     parser.add_argument("--menu-sequence", type=Path)
+    parser.add_argument("--benchmark-checkpoint")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -708,7 +720,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu, a.rsx_inflight_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu, a.rsx_inflight_test, a.benchmark_checkpoint)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
