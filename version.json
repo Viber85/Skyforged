@@ -1,5 +1,5 @@
 {
-  "version": "0.0.83",
+  "version": "0.0.84",
   "impact": "runtime",
-  "notes": "Optional Vulkan GPU timestamp profiling diagnostic A/B on Single Present batch 512. Sample main batches by flush reason, one-shot commands, present readback and swapchain blit; read queries after existing fences without query WAIT. Report GPU spans and host fence waits separately in shared post-FMV window. A/B measures profiling overhead, not speedup. Other experiments off. Incremental optimized O1 build required; pre-profiler backup and existing input recordings preserved. Target query support and visual correctness unverified."
+  "notes": "Fix 0.0.83 GPU timestamp overlay generation failure: match the composed color-retirement shutdown sequence and destroy timestamp queries after the existing device-idle barrier, before retirement drain and guest shutdown. No change to benchmark configuration, sampling policy or normal launch. Retry incremental Build optimized runtime (O1); preserve existing recordings and runtime backup."
 }
