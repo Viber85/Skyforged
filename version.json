@@ -1,5 +1,5 @@
 {
-  "version": "0.0.75",
+  "version": "0.0.76",
   "impact": "launcher",
-  "notes": "AutoBench stabilization: synchronous color-retirement A/A only, experimental Frames in Flight excluded. Manual full-boot input capture (including initial Cross), explicit fresh or pinned save mode, separate schema-3 recordings, per-boot diagnostic ZIPs and FMV file-open hints. Existing saves and old recordings preserved. No new runtime build required after 0.0.72. No confirmed cutscene end detection or new renderer optimization."
+  "notes": "Fix full-session recording overflow after the 300-second deadline. Automatically recover verified schema-3 recordings from finalized local boot reports when starting A/A if the selected save mode has no recording yet. Require matching driver and checkpoint identity, exact input masks and matching admission times; preserve existing recordings. Retain FMV open hints with recording metadata. No renderer changes or rebuild needed."
 }
