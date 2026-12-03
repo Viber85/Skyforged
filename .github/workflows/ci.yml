@@ -63,3 +63,26 @@ jobs:
           cc -std=gnu17 -fsyntax-only -pthread -DPS3RECOMP_RSX_VULKAN -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video $(pkg-config --cflags sdl2 vulkan) local/ps3recomp/libs/video/sky_benchmark_vk_ci.c
           cc -std=gnu17 -fsyntax-only -pthread -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video local/ps3recomp/libs/video/sky_benchmark_engine_ci.c
           python -m unittest discover -s tests -p test_benchmark_scene.py
+
+      - name: Validate pipeline memo and monotonic cadence overlays
+        run: |
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          import rsx_flush_patch as flush
+          import rsx_perf_profile as perf
+          import rsx_inflight_patch as flight
+          import rsx_vertex_patch as vertex
+          import rsx_benchmark_patch as bench
+          import rsx_pipeline_memo_patch as memo
+          sdk=Path("local/ps3recomp")
+          vk=sdk/memo.VULKAN
+          eng=sdk/memo.ENGINE
+          gcm=sdk/memo.GCM
+          vk.with_name("sky_memo_vk_ci.c").write_text(memo.transform_vulkan(bench.transform_vulkan(flight.transform(perf.transform(flight.SOURCE,flush.transform(vk.read_text()))))))
+          eng.with_name("sky_memo_engine_ci.c").write_text(memo.transform_engine(perf.transform(bench.ENGINE,bench.transform_engine(vertex.transform(eng.read_text())))))
+          gcm.with_name("sky_memo_gcm_ci.c").write_text(memo.transform_gcm(gcm.read_text()))
+          PY
+          cc -std=gnu17 -fsyntax-only -pthread -DPS3RECOMP_RSX_VULKAN -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video $(pkg-config --cflags sdl2 vulkan) local/ps3recomp/libs/video/sky_memo_vk_ci.c
+          cc -std=gnu17 -fsyntax-only -pthread -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video local/ps3recomp/libs/video/sky_memo_engine_ci.c
+          cc -std=gnu17 -fsyntax-only -pthread -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video local/ps3recomp/libs/video/sky_memo_gcm_ci.c
+          python -m unittest discover -s tests -p test_benchmark_cadence.py
