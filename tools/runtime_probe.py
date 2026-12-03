@@ -19,6 +19,7 @@ import rsx_pipeline_memo_patch
 import rsx_descriptor_memo_patch
 import rsx_single_present_patch
 import rsx_gpu_timestamp_patch
+import rsx_render_pass_patch
 import spu_batch
 import spu_image2_entry
 from build_monitor import BuildMonitor
@@ -81,6 +82,9 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
     if optimized and previous and previous.get("runtime_patch",{}).get("rsx_single_present_profile")==rsx_single_present_patch.PROFILE:
         backup=build_dir/"MyGameRecomp.pre-gpu-timestamp"
         backup_status=run/"optimized_pre_gpu_timestamp_status.json"
+    if optimized and previous and previous.get("runtime_patch",{}).get("rsx_gpu_timestamp_profile")==rsx_gpu_timestamp_patch.PROFILE:
+        backup=build_dir/"MyGameRecomp.pre-render-pass"
+        backup_status=run/"optimized_pre_render_pass_status.json"
     # A missing tool must not overwrite the last linked runtime's status.
     cmake, cc, cxx = runtime_tools()
     try:
@@ -92,7 +96,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (previous.get("runtime_patch",{}).get("rsx_gpu_timestamp_profile") != rsx_gpu_timestamp_patch.PROFILE if optimized else not previous.get("runtime_patch")):
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (previous.get("runtime_patch",{}).get("rsx_render_pass_profile") != rsx_render_pass_patch.PROFILE if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
@@ -119,6 +123,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
                 rsx_single_present_patch.prepare(port)
                 report["runtime_patch"]["rsx_single_present_profile"] = rsx_single_present_patch.PROFILE
                 report["runtime_patch"]["rsx_gpu_timestamp_profile"] = rsx_gpu_timestamp_patch.PROFILE
+                report["runtime_patch"]["rsx_render_pass_profile"] = rsx_render_pass_patch.PROFILE
                 report["runtime_patch"]["policy_trace"] = policy_trace_patch.PROFILE
                 progress(0,4,"Generate or reuse verified roaming SPU sources")
                 report["runtime_patch"]["roaming_spu"]=roaming_spu.prepare(upstream,port,elf)
