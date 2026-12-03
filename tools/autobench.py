@@ -18,6 +18,7 @@ import benchmark_scene
 import benchmark_cadence
 import rsx_pipeline_memo_patch
 import rsx_descriptor_memo_patch
+import rsx_single_present_patch
 import rsx_benchmark_patch
 import re
 import signal
@@ -50,7 +51,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
     timeline = read_json(folder / "frame_timeline_report.json")
     if status.get("boot_id") != folder.name or fps.get("boot_id") != folder.name or fps.get("partial"):
         raise ValueError("Missing or stale boot report")
-    expected = {"vertex-worker":"rsx-vertex-worker-test","pipeline-memo":"rsx-pipeline-memo-test","descriptor-memo":"rsx-descriptor-memo-test"}.get(experiment,MODES[arm][2:]) if arm=="candidate" else MODES[arm][2:]
+    expected = {"vertex-worker":"rsx-vertex-worker-test","pipeline-memo":"rsx-pipeline-memo-test","descriptor-memo":"rsx-descriptor-memo-test","single-present":"rsx-single-present-test"}.get(experiment,MODES[arm][2:]) if arm=="candidate" else MODES[arm][2:]
     if status.get("diagnostics_mode") != expected or status.get("runtime_variant") != "optimized":
         raise ValueError("Unexpected boot configuration")
     samples = [s for s in fps.get("samples", []) if number(s.get("t")) and WINDOW[0] <= s["t"] < WINDOW[1]]
@@ -87,6 +88,11 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
         complete=complete and number(desc.get("misses")) and (desc["misses"]+desc.get("hits",0))>0
     else:
         complete=complete and not desc.get("hits") and not desc.get("misses")
+    single=status.get("single_present",{})
+    if experiment=="single-present" and arm=="candidate":
+        complete=complete and single.get("observed") is True and number(single.get("pending")) and number(single.get("counter")) and (single["pending"]+single["counter"])>0
+    else:
+        complete=complete and not single.get("observed")
     metrics = {
         "host_fps_sample_median_100_120s": median([s.get("display") for s in samples]),
         "guest_fps_sample_median_100_120s": median([s.get("guest") for s in samples]),
@@ -115,7 +121,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
             "benchmark_checkpoint": status.get("benchmark_checkpoint"),
             "fmv_open_events": fmv_events(folder),
             "benchmark_scene":status.get("benchmark_scene"),"vertex_worker":worker,
-            "pipeline_memo":memo,"descriptor_memo":desc,"benchmark_cadence_origin_ns":status.get("benchmark_cadence_origin_ns"),
+            "pipeline_memo":memo,"descriptor_memo":desc,"single_present":single,"benchmark_cadence_origin_ns":status.get("benchmark_cadence_origin_ns"),
             "scene_verified": False}
 
 def fmv_events(folder):
@@ -244,7 +250,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
     runtime = read_json(run / "optimized_runtime_status.json")
     if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_flush_profile") != "vk-flush-reasons-v5-color-retire":
         raise ValueError("Build optimized runtime with color retirement support before AutoBench")
-    if experiment not in ("aa","vertex-worker","pipeline-memo","descriptor-memo") or (learn_menu and experiment!="aa"):
+    if experiment not in ("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present") or (learn_menu and experiment!="aa"):
         raise ValueError("Invalid benchmark experiment")
     patch=runtime.get("runtime_patch",{})
     if patch.get("benchmark_window_profile")!=rsx_benchmark_patch.WINDOW_PROFILE or (experiment=="vertex-worker" and patch.get("rsx_vertex_worker_profile")!=rsx_benchmark_patch.PROFILE):
@@ -253,6 +259,8 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
         raise ValueError("Build optimized runtime from 0.0.78 before benchmark")
     if patch.get("benchmark_present_origin_profile")!=rsx_descriptor_memo_patch.PRESENT_PROFILE or (experiment=="descriptor-memo" and patch.get("rsx_descriptor_memo_profile")!=rsx_descriptor_memo_patch.PROFILE):
         raise ValueError("Build optimized runtime from 0.0.79 before benchmark")
+    if patch.get("rsx_single_present_profile")!=rsx_single_present_patch.PROFILE:
+        raise ValueError("Build optimized runtime from 0.0.80 before benchmark")
     checkpoint = None if no_checkpoint else benchmark_checkpoint.current(run)
     checkpoint_id = checkpoint["id"] if checkpoint else None
     # Schema 3 captures the entire boot, separate from legacy anchor-relative recordings.
@@ -283,7 +291,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
         write_json(out / "autobench_report.json", summary)
     summary["experiment"] = "aa-repeatability" if experiment=="aa" else experiment+"-ab"
     summary["pairs_validated"]=[]
-    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
+    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
     summary["benchmark_checkpoint"] = checkpoint
     summary["save_mode"] = "checkpoint" if checkpoint else "fresh"
     summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
@@ -301,7 +309,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                 cmd = [sys.executable, str(TOOLS / "boot_probe.py"), "boot-assets", str(run),
                        "--elf", str(elf), "--seconds", str(seconds), "--driver", driver,
                        "--engine", "dispatch", "--variant", "optimized", "--real-admission",
-                       "--pad-file", str(pad_file), "--full-boot-input", {"vertex-worker":"--rsx-vertex-worker-test","pipeline-memo":"--rsx-pipeline-memo-test","descriptor-memo":"--rsx-descriptor-memo-test"}.get(experiment,MODES[arm]) if arm=="candidate" else MODES[arm]]
+                       "--pad-file", str(pad_file), "--full-boot-input", {"vertex-worker":"--rsx-vertex-worker-test","pipeline-memo":"--rsx-pipeline-memo-test","descriptor-memo":"--rsx-descriptor-memo-test","single-present":"--rsx-single-present-test"}.get(experiment,MODES[arm]) if arm=="candidate" else MODES[arm]]
                 if checkpoint_id:
                     cmd.extend(["--benchmark-checkpoint",checkpoint_id])
                 if learn_menu:
@@ -423,7 +431,7 @@ def main():
     p.add_argument("--pad-file", type=Path)
     p.add_argument("--learn-menu", action="store_true")
     p.add_argument("--no-checkpoint", action="store_true")
-    p.add_argument("--experiment",choices=("aa","vertex-worker","pipeline-memo","descriptor-memo"),default="aa")
+    p.add_argument("--experiment",choices=("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present"),default="aa")
     a = p.parse_args()
     def interrupted(signum, frame):
         raise KeyboardInterrupt
