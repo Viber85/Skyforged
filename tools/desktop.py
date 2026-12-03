@@ -45,6 +45,7 @@ class Window(QMainWindow):
         self.build_panel=BuildPanel(); p.addWidget(self.build_panel)
         self.build_summary=QLabel("No optimized build started in this session."); self.build_summary.setWordWrap(True); p.addWidget(self.build_summary)
         self.button(p,"Open results","open")
+        back=QPushButton("Back to Overview"); back.clicked.connect(lambda:self.nav.setCurrentRow(0)); p.addWidget(back)
         self.button(p,"Setup / repair tools","setup"); self.combo(p,"jobs","Compiler jobs",[(str(i),i) for i in (1,2,4,8,12)],2)
         for label,action in (("Run PPU & SPU analysis","probe"),("Generate fixed PPU","lift-fixed"),("Validate PPU","validate"),("Recompile embedded SPU","spu"),("Generate SPU policy candidate","policy-generate")): self.button(p,label,action)
         p=self.pages["Runtime"]; self.combo(p,"run","Previous completed lift",[],"")
@@ -52,7 +53,7 @@ class Window(QMainWindow):
         self.combo(p,"seconds","Boot duration",[(str(i)+" s",i) for i in (30,60,120,180,300)],180)
         self.combo(p,"driver","Video driver",[(i,i) for i in ("x11","wayland","auto")],"x11")
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
-        self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("DMA source capture + real SPURS","dma-source"),("Performance test (real SPURS)","performance-test"),("Low latency test (real SPURS)","low-latency-test"),("Frame timeline (100–120 s)","timeline-test"),("RSX batch 512 + flush profile","rsx-batch-test"),("RSX batch 1024 + flush profile","rsx-batch-1024-test"),("Frames in flight (experimental)","rsx-inflight-test"),("Vertex preparation fast path (experimental)","rsx-vertex-test"),("Color attachment retirement (experimental)","rsx-color-retire-test"),("RSX performance profiler","rsx-profiler"),("Fast SPU discovery (batched renderer)","fast-spu-discovery"),("RSX deferred texture release (experimental)","rsx-texture-retire-test"),("RSX color target init batching (experimental)","rsx-color-init-test"),("RSX color snapshot batching (experimental)","rsx-snapshot-batch-test"),("RSX direct present test (experimental)","rsx-direct-test"),("RSX present thread test (experimental)","rsx-present-thread-test")],"quiet-stall")
+        self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("Frame timeline (100–120 s)","timeline-test"),("Frames in flight (experimental)","rsx-inflight-test"),("RSX performance profiler","rsx-profiler")],"quiet-stall")
         for label,action in (("Boot test with assets","boot-assets"),("Launch game","launch-game")): self.button(p,label,action)
         p=self.pages["AutoBench"]; info=QLabel("Frames in flight A/B: same optimized binary, synchronous vs two-bank batching. Vertex Fast off in both. Choose a completed lift and 180 or 300 s in Runtime. Dispatch / real SPURS are selected automatically. Learn menu sequence using virtual Controller buttons throughout the entire 300 s boot, including cutscene skips. Use 300 s for replay. Recorded timing does not verify the scene. Results stay local."); info.setWordWrap(True); p.addWidget(info)
         self.button(p,"Record full session (300 s)","autobench-learn")
@@ -68,6 +69,7 @@ class Window(QMainWindow):
         p.addWidget(QLabel("SPU discovery"))
         self.discovery_summary=QLabel("No discovery test yet"); self.discovery_summary.setWordWrap(True); p.addWidget(self.discovery_summary)
         self.button(p,"Run fast SPU discovery (300 s)","fast-spu-discovery"); self.button(p,"Run discovery test (300 s)","discovery-test")
+        self.button(p,"Run DMA source capture (300 s)","dma-source")
         p.addWidget(QLabel("Archived renderer experiments"))
         self.button(p,"Run vertex preparation test (300 s)","rsx-vertex-test"); self.button(p,"Run color attachment retirement test (300 s)","rsx-color-retire-test"); self.button(p,"Run performance test (300 s)","performance-test"); self.button(p,"Run low latency test (300 s)","low-latency-test"); self.button(p,"Run batch 512 + flush profile (300 s)","rsx-batch-test"); self.button(p,"Run batch 1024 + flush profile (300 s)","rsx-batch-1024-test"); self.button(p,"Run snapshot batching test (300 s)","rsx-snapshot-batch-test"); self.button(p,"Run color target batching test (300 s)","rsx-color-init-test"); self.button(p,"Run deferred texture release test (300 s)","rsx-texture-retire-test"); self.button(p,"Run RSX direct present test (300 s)","rsx-direct-test"); self.button(p,"Run RSX present thread test (300 s)","rsx-present-thread-test")
         self.discovery_rows=QPlainTextEdit(); self.discovery_rows.setReadOnly(True); p.addWidget(self.discovery_rows)
@@ -117,6 +119,8 @@ class Window(QMainWindow):
             detail=a
             a="boot-assets"; values.update(variant="optimized",seconds=300,detailed=detail)
             if detail in ("rsx-batch-test","rsx-direct-test","rsx-present-thread-test","rsx-batch-1024-test","rsx-snapshot-batch-test","rsx-color-init-test","rsx-texture-retire-test","fast-spu-discovery","rsx-profiler","rsx-color-retire-test","rsx-inflight-test","rsx-vertex-test"): values["engine"]="dispatch"
+        if a=="dma-source":
+            a="boot-assets"; values.update(variant="optimized",seconds=300,detailed="dma-source")
         if a=="discovery-test":
             a="boot-assets"; values.update(variant="optimized",seconds=300,detailed="spurs")
         self.post(a,**values)
