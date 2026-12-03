@@ -1,5 +1,5 @@
 {
-  "version": "0.0.79",
+  "version": "0.0.80",
   "impact": "runtime",
-  "notes": "Experimental batch-local exact descriptor memo A/B. Distinguish FIFO, host and explicit-buffer engine presents; report same-serial/surface zero-draw host repeat candidates in shared post-FMV window. No automatic present suppression. Pipeline memo remains separately selectable, Vertex Worker archived, Frames in Flight disabled. Pre-descriptor runtime backup; incremental optimized O1 build required; existing recordings preserved. Foundation CI passed on code changes; visual correctness and performance require target validation."
+  "notes": "Opt-in host Single Present A/B: coalesce pending and counter triggers by atomic flip generation. Preserve guest completion and original control path, classify repeats using existing cadence streams. Archive slower Descriptor Memo, keep Pipeline Memo separately selectable. Pre-single-present backup; incremental optimized O1 build required; existing recordings preserved. Native helper tests and pinned GCM compile checks added; target correctness and performance unverified."
 }
