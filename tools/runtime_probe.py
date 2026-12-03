@@ -62,6 +62,9 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
     backup_status = run / ("optimized_pre_inflight_status.json" if optimized else "policy_pre_event_status.json")
     if policy and status_path.is_file():
         previous = json.loads(status_path.read_text())
+    if optimized and previous and previous.get("runtime_patch",{}).get("rsx_inflight_profile")==rsx_inflight_patch.PROFILE:
+        backup=build_dir/"MyGameRecomp.pre-vertex-worker"
+        backup_status=run/"optimized_pre_vertex_worker_status.json"
     # A missing tool must not overwrite the last linked runtime's status.
     cmake, cc, cxx = runtime_tools()
     try:
@@ -73,7 +76,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (previous.get("runtime_patch",{}).get("rsx_inflight_profile") != rsx_inflight_patch.PROFILE if optimized else not previous.get("runtime_patch")):
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (previous.get("runtime_patch",{}).get("rsx_vertex_worker_profile") != rsx_benchmark_patch.PROFILE if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
