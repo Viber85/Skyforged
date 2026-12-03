@@ -10,7 +10,7 @@ import autobench as bench
 class AutoBenchTests(unittest.TestCase):
     def fixture(self, path, arm="control", timed=True):
         status = {"boot_id":path.name, "diagnostics_mode":bench.MODES[arm][2:],
-                  "runtime_variant":"optimized", "rsx_inflight":{"enabled":arm=="candidate","submitted":12 if arm=="candidate" else 0,"waits":12 if arm=="candidate" else 0,"pending":0,"final":arm=="candidate","wait_us":5000},"shutdown_reason":"time_limit" if timed else "exit",
+                  "runtime_variant":"optimized", "rsx_inflight":{"enabled":False,"submitted":0,"waits":0,"pending":0,"final":False,"wait_us":0},"shutdown_reason":"time_limit" if timed else "exit",
                   "timed_out":timed,"swapchain":"1280x720","elapsed_seconds":180,"milestones":["Guest PPU entry running"]}
         profile = {"status":"observed","vertex_fast":None,
                    "stages":[{"stage":"vertex_prepare","mean_cpu_us":10 if arm=="control" else 8},
@@ -38,17 +38,27 @@ class AutoBenchTests(unittest.TestCase):
             self.fixture(folder,"candidate",False)
             self.assertFalse(bench.collect(folder,180,"candidate",0)["complete"])
 
-    def test_inflight_requires_actual_submissions_and_completion(self):
+    def test_inflight_is_rejected_for_aa(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
             self.fixture(folder,"candidate")
+            self.assertEqual(bench.MODES["control"],bench.MODES["candidate"])
             status=json.loads((folder/"boot_status.json").read_text())
-            status["rsx_inflight"]["submitted"]=0
+            status["rsx_inflight"].update(enabled=True,submitted=12,waits=12,final=True)
             (folder/"boot_status.json").write_text(json.dumps(status))
             self.assertFalse(bench.collect(folder,180,"candidate",0)["complete"])
-            status["rsx_inflight"].update(submitted=12,waits=11,pending=1)
-            (folder/"boot_status.json").write_text(json.dumps(status))
-            self.assertFalse(bench.collect(folder,180,"candidate",0)["complete"])
+
+    def test_archive_excludes_save_and_fmv_is_only_hint(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)/"boot-one"
+            folder.mkdir()
+            (folder/"boot.log").write_text("[sys_fs] open OK: /assets/chapter1/c1_00_01_intro.bik\n")
+            (folder/"USERDATA.DAT").write_bytes(b"private")
+            self.assertEqual(bench.fmv_events(folder),["c1_00_01_intro.bik"])
+            path=Path(d)/bench.archive_boot(Path(d),folder)
+            import zipfile
+            with zipfile.ZipFile(path) as z:
+                self.assertEqual(z.namelist(),["boot-one/boot.log"])
 
     def test_missing_display(self):
         with tempfile.TemporaryDirectory() as d:
