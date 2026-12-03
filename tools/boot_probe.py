@@ -194,7 +194,7 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False):
     if vertex_fast:
         color_retire=True
     if color_retire:
@@ -379,7 +379,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         print("Virtual controller port 0: ready for launcher button presses", flush=True)
     else:
         env.pop("PAD_FILE", None)
-    startup_confirm = StartupConfirm(pad_file) if auto_confirm else None
+    startup_confirm = StartupConfirm(pad_file, menu_sequence=menu_sequence, learn_menu=learn_menu) if auto_confirm else None
     if driver == "auto":
         env.pop("SDL_VIDEODRIVER", None)
     else:
@@ -676,6 +676,8 @@ def main():
     parser.add_argument("--rsx-color-retire-test", action="store_true")
     parser.add_argument("--rsx-vertex-test", action="store_true")
     parser.add_argument("--auto-confirm-startup", action="store_true")
+    parser.add_argument("--learn-menu", action="store_true")
+    parser.add_argument("--menu-sequence", type=Path)
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -688,7 +690,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
