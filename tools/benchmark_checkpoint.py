@@ -95,10 +95,13 @@ def pin(run,boot_id):
                 raise ValueError("Save changed during capture")
             stage.rename(dest)
     meta={"id":key,"source_boot":boot_id,"created":time.strftime("%Y-%m-%d %H:%M:%S"),"scene_verified":False}
-    tmp=root/".current.tmp"
-    with tmp.open("x") as f:
+    with tempfile.NamedTemporaryFile(mode="w",dir=root,prefix=".current-",delete=False) as f:
+        tmp=Path(f.name)
         json.dump(meta,f)
-    tmp.replace(root/"current.json")
+    try:
+        tmp.replace(root/"current.json")
+    finally:
+        tmp.unlink(missing_ok=True)
     return meta
 
 def prepare(run,out,key):
