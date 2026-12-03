@@ -209,13 +209,16 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     # may overlap; all other renderer experiments remain mutually exclusive.
     if sum(bool(x) for x in (inflight,vertex_fast,vertex_worker,descriptor_memo, pipeline_memo or single_present))>1 or (single_present and pipeline_memo and not full_boot_input):
         raise ValueError('Choose one experimental renderer path')
+    single_batch=bool(single_present and batch_1024 and full_boot_input and not pipeline_memo)
+    if single_present and batch_1024 and not single_batch:
+        raise ValueError('Batch 1024 with Single Present requires its isolated full-boot benchmark')
     if vertex_fast or inflight or vertex_worker or pipeline_memo or descriptor_memo or single_present:
         color_retire=True
     if color_retire:
         rsx_profiler=True
     if rsx_profiler:
-        if fast_discovery or direct_present or present_thread or batch_1024 or snapshot_batch or texture_retire:
-            raise ValueError('RSX profiler requires isolated batch 512 and ordinary presentation')
+        if fast_discovery or direct_present or present_thread or (batch_1024 and not single_batch) or snapshot_batch or texture_retire:
+            raise ValueError('RSX profiler requires ordinary presentation and isolated batch profile')
         color_init=True
         rsx_batch=True
     if fast_discovery:
@@ -226,8 +229,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if texture_retire:
         color_init=True
     if color_init:
-        if direct_present or present_thread or batch_1024 or snapshot_batch:
-            raise ValueError('Color init experiment requires batch 512 and ordinary presentation')
+        if direct_present or present_thread or (batch_1024 and not single_batch) or snapshot_batch:
+            raise ValueError('Color init experiment requires ordinary presentation and isolated batch profile')
         rsx_batch=True
     if snapshot_batch:
         if direct_present or present_thread or batch_1024:
@@ -416,7 +419,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     flush_profile=timeline_test and rsx_batch and not direct_present and not present_thread
     frame_timeline.configure(env,out/"frame_timeline.txt",timeline_test)
     if timeline_test:
-        rsx_batch_test.configure(env,rsx_batch,direct=direct_present,present_thread=present_thread,max_draws=batch_limit,flush_profile=flush_profile,snapshot_batch=snapshot_batch,color_init=color_init,texture_retire=texture_retire,color_retire=color_retire)
+        rsx_batch_test.configure(env,rsx_batch,direct=direct_present,present_thread=present_thread,max_draws=batch_limit,flush_profile=flush_profile,snapshot_batch=snapshot_batch,color_init=color_init,texture_retire=texture_retire,color_retire=color_retire,single_present_batch=single_batch)
         if present_thread:
             print("Present thread requested: depth 3; check displayed/dropped counters in addition to guest flips.",flush=True)
         if direct_present:
@@ -639,7 +642,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
     if startup_confirm:
         input_info["startup_confirm"] = startup_confirm.report()
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-single-pipeline-test" if single_present and pipeline_memo else "rsx-single-present-test" if single_present else "rsx-descriptor-memo-test" if descriptor_memo else "rsx-pipeline-memo-test" if pipeline_memo else "rsx-vertex-worker-test" if vertex_worker else "rsx-inflight-test" if inflight else "rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-single-batch-1024-test" if single_batch else "rsx-single-pipeline-test" if single_present and pipeline_memo else "rsx-single-present-test" if single_present else "rsx-descriptor-memo-test" if descriptor_memo else "rsx-pipeline-memo-test" if pipeline_memo else "rsx-vertex-worker-test" if vertex_worker else "rsx-inflight-test" if inflight else "rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
