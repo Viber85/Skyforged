@@ -3,13 +3,15 @@ import re
 ACTIVATION=re.compile(r"draw batching: on \(up to (\d+) draws per submission\)")
 COUNTERS=re.compile(r"draw batching: (\d+) draws in (\d+) submissions")
 
-def configure(env, enabled, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False, color_init=False, texture_retire=False, color_retire=False):
+def configure(env, enabled, direct=False, present_thread=False, max_draws=512, flush_profile=False, snapshot_batch=False, color_init=False, texture_retire=False, color_retire=False, single_present_batch=False):
+    if single_present_batch and (not enabled or not color_retire or not color_init or not flush_profile or direct or present_thread or snapshot_batch or texture_retire):
+        raise ValueError('Single Present batch experiment requires synchronous color retirement and profiling')
     if color_retire and (texture_retire or not color_init):
         raise ValueError('Color retirement requires isolated color-init profile')
     if texture_retire and not color_init:
         raise ValueError('Texture retirement experiment requires color-init profile')
-    if color_init and (not enabled or direct or present_thread or not flush_profile or snapshot_batch or max_draws!=512):
-        raise ValueError('Color init experiment requires isolated ordinary batch 512 with profiling')
+    if color_init and (not enabled or direct or present_thread or not flush_profile or snapshot_batch or (max_draws!=512 and not single_present_batch)):
+        raise ValueError('Color init experiment requires isolated ordinary batch 512 or explicit Single Present batch test with profiling')
     if snapshot_batch and (not enabled or direct or present_thread or not flush_profile):
         raise ValueError('Snapshot batching requires ordinary batched rendering with profiling')
     if max_draws not in (512,1024):
