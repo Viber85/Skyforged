@@ -133,6 +133,31 @@ class AutoBenchTests(unittest.TestCase):
             (folder/"boot_status.json").write_text(json.dumps(status))
             self.assertFalse(bench.collect(folder,180,"candidate",0,"single-present")["complete"])
 
+    def test_single_pipeline_isolated_baseline(self):
+        self.assertEqual(bench.arm_flags("single-pipeline","control"),["--rsx-single-present-test"])
+        self.assertEqual(bench.arm_flags("single-pipeline","candidate"),
+                         ["--rsx-single-present-test","--rsx-pipeline-memo-test"])
+        self.assertEqual(bench.arm_flags("aa","candidate"),[bench.MODES["candidate"]])
+        self.assertEqual(bench.PRIMARY_METRIC,"guest_post_fmv_mean_fps")
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            for arm in ("control","candidate"):
+                self.fixture(folder,arm)
+                status=json.loads((folder/"boot_status.json").read_text())
+                status.update(diagnostics_mode=bench.expected_mode("single-pipeline",arm),
+                    single_present={"observed":True,"pending":128,"counter":0,"skipped":0,"ambiguous":0})
+                if arm=="candidate":
+                    status["pipeline_memo"]={"hits":128,"misses":16}
+                (folder/"boot_status.json").write_text(json.dumps(status))
+                self.assertTrue(bench.collect(folder,180,arm,0,"single-pipeline")["complete"])
+                status["single_present"]["observed"]=False
+                (folder/"boot_status.json").write_text(json.dumps(status))
+                self.assertFalse(bench.collect(folder,180,arm,0,"single-pipeline")["complete"])
+                status["single_present"]["observed"]=True
+                status["pipeline_memo"]={"hits":0,"misses":16} if arm=="candidate" else {"hits":1,"misses":1}
+                (folder/"boot_status.json").write_text(json.dumps(status))
+                self.assertFalse(bench.collect(folder,180,arm,0,"single-pipeline")["complete"])
+
     def test_missing_display(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
