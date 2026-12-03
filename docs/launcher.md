@@ -1,22 +1,26 @@
-# Skyforged 0.0.3 — Linux Development Launcher
+# Skyforged development launcher (0.0.73)
 
-Extract the repository ZIP into a writable directory. From Dolphin, open a terminal in that directory and run:
+Start with `bash start-launcher.sh` or the portable desktop AppImage. The launcher binds to a local authenticated loopback API. Game files, builds, recordings and reports stay in the local workspace.
 
-```sh
-bash start-launcher.sh
-```
+## Desktop workflow
 
-The launcher requires Python 3.10+ and a browser. Setup tools additionally requires Git, Python venv/pip, and an internet connection to GitHub and the Python package index. No sudo, system package installation, firmware download, or game upload is performed. KDialog is optional for file browsing; paste the full ELF path if unavailable. CMake and a C++ compiler are optional for the scaffold build.
+- Game files: select and verify the decrypted 1.10 EBOOT.elf and prepare the local asset copy.
+- Build: toolchain setup, fixed PPU generation, validation, SPU and policy generation, and Build optimized runtime (O1). Choose the completed lift in Runtime and compiler jobs in Build. Existing lifts and compiled objects can be reused.
+- Runtime: select the completed lift, installed runtime, driver, duration and current diagnostics profile. Current optimized is always offered; old builds appear only if the matching linked status and executable exist. Previous build (pre-inflight) is supported when the 0.0.72 backup exists.
+- AutoBench: Record full session (300 s) and A/B testing; existing recordings remain untouched.
+- Controllers: input detection, rumble and virtual controls.
+- Diagnostics: current graphics experiments, timeline, exports.
+- Advanced: original PPU generation, scaffold, individual compilation checks, O0 builds, empty boot, SPU discovery, historical input recovery and archived renderer experiments. Their implementations remain available.
+- Settings: updates.
 
-1. Browse to your decrypted **1.10** EBOOT.elf (the updated executable, not the original 1.00).
-2. Verify & analyze.
-3. Setup / repair tools. The launcher installs the pinned ps3recomp into local/ps3recomp and dependencies into local/venv.
-4. Run PPU & SPU analysis. Inspect the results before proceeding.
-5. Generate PPU code once the probe succeeds. Keep compiler jobs at 2 initially; this is a build-time setting, not a game performance profile.
-6. Open results to view the generated local reports and logs. Share status.json and redacted stage diagnostics only.
+## Build monitor
 
-Build & test scaffold builds the existing C++ placeholder, not the game. It does not compile generated PPU code. The launcher does not yet lift SPU code, run the game, implement the renderer, or install an AppImage. The interface uses the local browser and binds to a randomly allocated loopback port with a session token. Exit launcher shuts down its server after tasks finish; closing the browser alone does not stop it. Cancel sends SIGTERM to the active subprocess group.
+Starting an optimized build switches to Build once. The monitor is inside its scrollable page, not a sibling competing with the main stack. Navigation stays visible; ongoing compilation still blocks new conflicting tasks. Cancel is in the persistent footer. Show log toggles a bounded log area. After completion, failure or cancellation, the final result stays on Build and all normal controls become available without restarting. Back to Overview is a navigation-only action and does not stop the build.
 
-If setup was interrupted during clone/checkout, or an existing upstream checkout is at another revision, move local/ps3recomp aside and try setup again; it is never overwritten automatically. Existing venv dependency installation can be retried. All output is in ignored local/; keep it private.
+Browser launcher retains its single-page layout; runtime choices are filtered, older diagnostics grouped, and the monitor has bounded scrolling while active.
 
-Local smoke test: verified the launcher's HTTP endpoint, authorization, command orchestration with a test fixture, expected input hash, preflight gate and shutdown. Real upstream setup and lifting require on-device verification.
+## Update
+
+0.0.73 changes the launcher and runtime selection paths only; no new renderer, SPU/PPU or generated code modifications. No rebuild is needed if the 0.0.72 optimized runtime is already built. If upgrading from an earlier runtime, 0.0.72's experiment still requires its incremental optimized build. No local archives or recordings are deleted.
+
+The Qt regression fixture exercises a small window, build navigation, cancellation and terminal states. Actual handheld layout and compilation remain subject to device testing.
