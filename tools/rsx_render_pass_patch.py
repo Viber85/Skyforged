@@ -184,7 +184,7 @@ def transform(src):
     src=once(src,"    sky_gpu_begin(SKY_GPU_MAIN,s_vk.cmd,100u+(unsigned)reason);",
         "    sky_gpu_begin(SKY_GPU_MAIN,s_vk.cmd,100u+(unsigned)reason);\n    sky_pass_begin(s_vk.cmd);")
     src=once(src,"    sky_gpu_complete(SKY_GPU_MAIN,sky_gpu_rc);",
-        "    sky_pass_complete(sky_gpu_rc);\n    sky_gpu_complete(SKY_GPU_MAIN,sky_gpu_rc);")
+        "    sky_gpu_complete(SKY_GPU_MAIN,sky_gpu_rc);\n    sky_pass_complete(sky_gpu_rc);")
     src=once(src,"    /* Everything submitted before is complete (each submission is waited",
         "    sky_pass_draw(fb,rp,dview,s_eng_bound.rt,n,w,h,s_eb_pending,batched);\n"
         "    /* Everything submitted before is complete (each submission is waited")
