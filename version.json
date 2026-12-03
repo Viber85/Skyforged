@@ -1,5 +1,5 @@
 {
-  "version": "0.0.72",
-  "impact": "runtime",
-  "notes": "Experimental Soulbrandt-inspired two-bank Vulkan batching: capacity-driven submissions may overlap recording of the next batch; separate command/fence, descriptor and upload resources, synchronous guest-visible boundaries, fence-protected reuse. Extra 176 MiB upload capacity. AutoBench A/B isolates inflight OFF/ON with vertex fast off. No SPU/PPU or guest lift changes. Incremental optimized runtime build required; preserve previous executable. Native execution and scene equality unverified."
+  "version": "0.0.73",
+  "impact": "launcher",
+  "notes": "Maintenance: dedicated scrollable Build page, navigation and persistent Cancel during compilation, collapsible log, result summary without restart, changed-row monitor refresh. Move historical tools to Advanced, simplify desktop diagnostics, group web experiments, filter runtime choices through shared registry and expose the existing pre-inflight backup. Preserve local builds, assets and recordings. No new runtime rebuild if already on 0.0.72."
 }
