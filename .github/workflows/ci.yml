@@ -130,3 +130,14 @@ jobs:
           PY
           cc -std=gnu17 -fsyntax-only -pthread -DPS3RECOMP_RSX_VULKAN -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video $(pkg-config --cflags sdl2 vulkan) local/ps3recomp/libs/video/rsx_vulkan_backend.c
           python -m unittest discover -s tests -p test_gpu_timestamp_report.py
+
+      - name: Validate render pass diagnostic composed Vulkan source
+        run: |
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          import rsx_render_pass_patch as rp
+          vk=Path("local/ps3recomp")/rp.SOURCE
+          vk.write_text(rp.transform(vk.read_text()))
+          PY
+          cc -std=gnu17 -fsyntax-only -pthread -DPS3RECOMP_RSX_VULKAN -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video $(pkg-config --cflags sdl2 vulkan) local/ps3recomp/libs/video/rsx_vulkan_backend.c
+          python -m unittest discover -s tests -p test_render_pass_report.py
