@@ -28,6 +28,7 @@ from native_profile import NativeProfile
 import frame_timeline
 import rsx_perf_profile
 import rsx_vertex_patch
+import rsx_inflight_patch
 import rsx_batch_test
 from startup_confirm import StartupConfirm
 
@@ -194,8 +195,10 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False):
-    if vertex_fast:
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False):
+    if inflight and vertex_fast:
+        raise ValueError('Choose one experimental renderer path')
+    if vertex_fast or inflight:
         color_retire=True
     if color_retire:
         rsx_profiler=True
@@ -342,6 +345,11 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     if color_retire and report.get("runtime_patch",{}).get("rsx_flush_profile")!="vk-flush-reasons-v5-color-retire":
         raise ValueError("Build optimized runtime before running color attachment retirement")
     env.pop("SKY_RSX_PERF",None)
+    env.pop("SKY_VK_BATCH_INFLIGHT",None)
+    if inflight:
+        if report.get("runtime_patch",{}).get("rsx_inflight_profile")!=rsx_inflight_patch.PROFILE:
+            raise ValueError("Build optimized runtime before running frames in flight")
+        env["SKY_VK_BATCH_INFLIGHT"]="1"
     env.pop("SKY_RSX_VERTEX_FAST",None)
     if vertex_fast:
         if report.get("runtime_patch",{}).get("rsx_vertex_profile")!=rsx_vertex_patch.PROFILE:
@@ -577,7 +585,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
     if startup_confirm:
         input_info["startup_confirm"] = startup_confirm.report()
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-inflight-test" if inflight else "rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -594,6 +602,12 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         except OSError as error:
             summary["rsx_batch"]={"requested":rsx_batch or fast_launch,"activation":"unavailable","reason":str(error)[:240]}
     if rsx_profiler:
+        try:
+            with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
+                summary["rsx_inflight"]=rsx_inflight_patch.summarize(lines)
+                summary["rsx_inflight"]["requested"]=inflight
+        except OSError:
+            summary["rsx_inflight"]={"requested":inflight,"enabled":False,"submitted":0,"final":False}
         try:
             with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
                 profile=rsx_perf_profile.summarize(lines,elapsed_seconds=summary['elapsed_seconds'])
@@ -675,6 +689,7 @@ def main():
     parser.add_argument("--rsx-profiler", action="store_true")
     parser.add_argument("--rsx-color-retire-test", action="store_true")
     parser.add_argument("--rsx-vertex-test", action="store_true")
+    parser.add_argument("--rsx-inflight-test", action="store_true")
     parser.add_argument("--auto-confirm-startup", action="store_true")
     parser.add_argument("--learn-menu", action="store_true")
     parser.add_argument("--menu-sequence", type=Path)
@@ -690,7 +705,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu, a.rsx_inflight_test)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
