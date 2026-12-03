@@ -14,6 +14,7 @@ import rsx_flush_patch
 import rsx_perf_profile
 import rsx_vertex_patch
 import rsx_inflight_patch
+import rsx_benchmark_patch
 import spu_batch
 import spu_image2_entry
 from build_monitor import BuildMonitor
@@ -90,6 +91,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
                 report["runtime_patch"]["rsx_perf_profile"] = rsx_perf_profile.PROFILE
                 report["runtime_patch"]["rsx_vertex_profile"] = rsx_vertex_patch.PROFILE
                 report["runtime_patch"]["rsx_inflight_profile"] = rsx_inflight_patch.PROFILE
+                report["runtime_patch"]["rsx_vertex_worker_profile"] = rsx_benchmark_patch.PROFILE
+                report["runtime_patch"]["benchmark_window_profile"] = rsx_benchmark_patch.WINDOW_PROFILE
                 report["runtime_patch"]["policy_trace"] = policy_trace_patch.PROFILE
                 progress(0,4,"Generate or reuse verified roaming SPU sources")
                 report["runtime_patch"]["roaming_spu"]=roaming_spu.prepare(upstream,port,elf)
