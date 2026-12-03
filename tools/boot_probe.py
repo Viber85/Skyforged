@@ -34,6 +34,7 @@ import benchmark_scene
 import rsx_benchmark_patch
 import rsx_pipeline_memo_patch
 import rsx_descriptor_memo_patch
+import rsx_single_present_patch
 from runtime_registry import RUNTIMES, runtime_paths
 import rsx_batch_test
 from startup_confirm import StartupConfirm
@@ -201,12 +202,12 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False, checkpoint_id=None, full_boot_input=False, vertex_worker=False, pipeline_memo=False, descriptor_memo=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False, checkpoint_id=None, full_boot_input=False, vertex_worker=False, pipeline_memo=False, descriptor_memo=False, single_present=False):
     if checkpoint_id is not None and mode != 'boot-assets':
         raise ValueError('Benchmark checkpoint requires a timed asset boot')
-    if sum(bool(x) for x in (inflight,vertex_fast,vertex_worker,pipeline_memo,descriptor_memo))>1:
+    if sum(bool(x) for x in (inflight,vertex_fast,vertex_worker,pipeline_memo,descriptor_memo,single_present))>1:
         raise ValueError('Choose one experimental renderer path')
-    if vertex_fast or inflight or vertex_worker or pipeline_memo or descriptor_memo:
+    if vertex_fast or inflight or vertex_worker or pipeline_memo or descriptor_memo or single_present:
         color_retire=True
     if color_retire:
         rsx_profiler=True
@@ -369,8 +370,12 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env["SKY_VK_BATCH_INFLIGHT"]="1"
     env.pop("SKY_BENCH_FIXED_WINDOW",None)
     env.pop("SKY_RSX_VERTEX_WORKER",None)
-    for key in ("SKY_RSX_PIPELINE_MEMO","SKY_VK_DESCRIPTOR_MEMO","SKY_BENCH_FLIP_TRACE","SKY_BENCH_PRESENT_TRACE","SKY_BENCH_ENGINE_PRESENT_TRACE"):
+    for key in ("SKY_RSX_PIPELINE_MEMO","SKY_VK_DESCRIPTOR_MEMO","SKY_HOST_SINGLE_PRESENT","SKY_BENCH_FLIP_TRACE","SKY_BENCH_PRESENT_TRACE","SKY_BENCH_ENGINE_PRESENT_TRACE"):
         env.pop(key,None)
+    if single_present:
+        if not full_boot_input or report.get("runtime_patch",{}).get("rsx_single_present_profile")!=rsx_single_present_patch.PROFILE:
+            raise ValueError("Build optimized runtime from 0.0.80 and use the Single Present AutoBench test")
+        env["SKY_HOST_SINGLE_PRESENT"]="1"
     if descriptor_memo:
         if report.get("runtime_patch",{}).get("rsx_descriptor_memo_profile")!=rsx_descriptor_memo_patch.PROFILE:
             raise ValueError("Build optimized runtime from 0.0.79 before descriptor memo test")
@@ -632,7 +637,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
     if startup_confirm:
         input_info["startup_confirm"] = startup_confirm.report()
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-descriptor-memo-test" if descriptor_memo else "rsx-pipeline-memo-test" if pipeline_memo else "rsx-vertex-worker-test" if vertex_worker else "rsx-inflight-test" if inflight else "rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-single-present-test" if single_present else "rsx-descriptor-memo-test" if descriptor_memo else "rsx-pipeline-memo-test" if pipeline_memo else "rsx-vertex-worker-test" if vertex_worker else "rsx-inflight-test" if inflight else "rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -698,6 +703,9 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         summary["benchmark_scene"]=scene_observer.report()
     if full_boot_input and "SKY_BENCH_FLIP_TRACE" in env:
         summary["benchmark_cadence_origin_ns"]=started_ns
+    if single_present:
+        with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
+            summary["single_present"]=rsx_single_present_patch.summarize(lines)
     if descriptor_memo:
         with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
             summary["descriptor_memo"]=rsx_descriptor_memo_patch.summarize(lines)
@@ -760,6 +768,7 @@ def main():
     parser.add_argument("--rsx-vertex-worker-test", action="store_true")
     parser.add_argument("--rsx-pipeline-memo-test", action="store_true")
     parser.add_argument("--rsx-descriptor-memo-test", action="store_true")
+    parser.add_argument("--rsx-single-present-test", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -772,7 +781,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu, a.rsx_inflight_test, a.benchmark_checkpoint, a.full_boot_input, a.rsx_vertex_worker_test, a.rsx_pipeline_memo_test, a.rsx_descriptor_memo_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu, a.rsx_inflight_test, a.benchmark_checkpoint, a.full_boot_input, a.rsx_vertex_worker_test, a.rsx_pipeline_memo_test, a.rsx_descriptor_memo_test, a.rsx_single_present_test)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 
