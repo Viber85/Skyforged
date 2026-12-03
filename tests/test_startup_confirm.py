@@ -96,3 +96,21 @@ class StartupConfirmTests(unittest.TestCase):
             self.assertEqual(replay.report()["menu_admitted"],60)
             self.assertEqual(replay.report()["replayed_start_presses"],60)
             self.assertFalse(replay.report()["menu_failed"])
+
+    def test_full_boot_ignores_shutdown_presses(self):
+        with tempfile.TemporaryDirectory() as d:
+            pad=Path(d)/"pad.txt"
+            pad.touch()
+            now=[0.0]
+            learn=StartupConfirm(pad,clock=lambda:now[0],learn_menu=True,full_boot=True)
+            now[0]=298.0
+            learn.observe_line("[cellPad] PAD_FILE press 0x0008",298.0)
+            now[0]=300.2
+            learn.observe_line("[cellPad] PAD_FILE press 0x8000",300.2)
+            result=learn.report()
+            self.assertFalse(result["recording_overflow"])
+            self.assertEqual(result["ignored_shutdown_presses"],1)
+            self.assertEqual(result["menu_recorded"],[{"offset_s":298.0,"button":"start"}])
+            now[0]=299
+            learn.observe_line("[cellPad] PAD_FILE press 0xffff",299)
+            self.assertTrue(learn.report()["recording_overflow"])
