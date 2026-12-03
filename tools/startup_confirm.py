@@ -91,7 +91,7 @@ class StartupConfirm:
 
     def tick(self, elapsed):
         with self.lock:
-            if self.boundary_s is not None and not self.headless and self.display_ready:
+            if self.boundary_s is not None and not self.headless and (not self.full_boot or self.display_ready):
                 self._menu_tick(elapsed)
             if self.finished:
                 return
