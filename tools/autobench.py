@@ -149,6 +149,66 @@ def valid_sequence(sequence):
         last = t
     return sequence
 
+def recover_shutdown_recording(menu):
+    """Recover only a schema-3 recording proven to have lost no in-window admissions."""
+    if (menu.get("recording_schema")!=3 or menu.get("boundary_s")!=0
+            or menu.get("attempts_s")!=[] or menu.get("menu_expected")!=0
+            or menu.get("menu_failed") or menu.get("recording_overflow") is not True):
+        raise ValueError("Not a recoverable full-boot shutdown overflow")
+    recorded=valid_sequence(menu.get("menu_recorded"))
+    admissions=menu.get("admissions")
+    # Reject potentially truncated admission lists, malformed timestamps and
+    # every mismatch within the measurement window. Never invent commands.
+    if not isinstance(admissions,list) or len(admissions)>=MAX_COMMANDS+16:
+        raise ValueError("Admission history unavailable or truncated")
+    inside=[]; late=0; last=-1
+    for event in admissions:
+        t=event.get("t")
+        if not number(t) or t<last:
+            raise ValueError("Invalid admission timing")
+        last=t
+        if t>MAX_OFFSET:
+            late+=1
+        else:
+            inside.append(event)
+    if not late or len(inside)!=len(recorded):
+        raise ValueError("Overflow not exclusively during shutdown")
+    for event,command in zip(inside,recorded):
+        if int(event["mask"],16)!=virtual_pad.MASKS[command["button"]] or abs(event["t"]-command["offset_s"])>0.02:
+            raise ValueError("Recorded command differs from admission history")
+    return recorded,late
+
+def restore_full_boot(run,checkpoint_id,profile_path,metadata_path,driver):
+    # Existing recordings are never replaced. Require matching checkpoint
+    # identity, renderer, driver and a finalized successful timed boot.
+    if profile_path.exists() or metadata_path.exists():
+        return False
+    for folder in sorted(run.glob("boot-*"),reverse=True):
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        try:
+            status=read_json(folder/"boot_status.json")
+            proof=status.get("benchmark_checkpoint") or {}
+            if proof.get("id")!=checkpoint_id or (checkpoint_id and
+                (proof.get("isolated") is not True or proof.get("initial_hash_verified") is not True)):
+                continue
+            if (status.get("duration_limit")!=300 or status.get("requested_driver")!=driver
+                    or status.get("return_code")!=0):
+                continue
+            row=collect(folder,300,"control",0)
+            if not row.get("complete"):
+                continue
+            recorded,late=recover_shutdown_recording(row.get("startup_confirm") or {})
+        except (OSError,ValueError,TypeError,KeyError,AttributeError):
+            continue
+        write_json(profile_path,recorded)
+        write_json(metadata_path,{"schema":3,"source":"shutdown_overflow_recovery",
+            "boot_id":folder.name,"checkpoint_id":checkpoint_id,"ignored_shutdown_presses":late,
+            "fmv_open_events":row["fmv_open_events"]})
+        print(f"AutoBench recovered {len(recorded)} recorded commands from {folder.name}; ignored {late} shutdown admissions.",flush=True)
+        return True
+    return False
+
 def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_checkpoint=False):
     run = run.resolve(strict=True)
     elf = Path(elf).expanduser().resolve(strict=True)
@@ -165,6 +225,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
     metadata_path = profile_path.with_name(profile_path.stem+"_meta.json")
     sequence = None
     if not learn_menu:
+        restore_full_boot(run,checkpoint_id,profile_path,metadata_path,driver)
         if not profile_path.is_file() or not metadata_path.is_file():
             raise ValueError("Record full session once in this save mode before A/A")
         metadata=read_json(metadata_path)
@@ -232,11 +293,15 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                     row["error"] = "Recorded menu sequence was not fully admitted"
                 if learn_menu and row.get("complete"):
                     try:
-                        if menu.get("recording_schema")!=3 or menu.get("recording_overflow"):
-                            raise ValueError("Input capture incomplete: unsupported command or recording safety limit")
-                        learned = valid_sequence(menu.get("menu_recorded"))
+                        if menu.get("recording_schema")!=3:
+                            raise ValueError("Unexpected recording schema")
+                        if menu.get("recording_overflow"):
+                            learned,late=recover_shutdown_recording(menu)
+                        else:
+                            learned=valid_sequence(menu.get("menu_recorded"))
+                            late=menu.get("ignored_shutdown_presses",0)
                         write_json(profile_path, learned)
-                        write_json(metadata_path,{"schema":3,"source":"full_boot_learning","boot_id":row["boot_id"],"checkpoint_id":checkpoint_id})
+                        write_json(metadata_path,{"schema":3,"source":"full_boot_learning","boot_id":row["boot_id"],"checkpoint_id":checkpoint_id,"ignored_shutdown_presses":late,"fmv_open_events":row["fmv_open_events"]})
                         print(f"AutoBench: saved {len(learned)} commands, including {sum(e['button']=='start' for e in learned)} Start presses.", flush=True)
                     except (ValueError, OSError) as exc:
                         row["complete"] = False
