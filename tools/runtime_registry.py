@@ -5,6 +5,7 @@ import os
 # variant: (label, status filename, build directory, executable)
 RUNTIMES = {
     "optimized": ("Optimized O1", "optimized_runtime_status.json", "runtime_build_optimized", "MyGameRecomp"),
+    "optimized-pre-single-present": ("Previous build (pre-single-present)", "optimized_pre_single_present_status.json", "runtime_build_optimized", "MyGameRecomp.pre-single-present"),
     "optimized-pre-descriptor-memo": ("Previous build (pre-descriptor-memo)", "optimized_pre_descriptor_memo_status.json", "runtime_build_optimized", "MyGameRecomp.pre-descriptor-memo"),
     "optimized-pre-pipeline-memo": ("Previous build (pre-pipeline-memo)", "optimized_pre_pipeline_memo_status.json", "runtime_build_optimized", "MyGameRecomp.pre-pipeline-memo"),
     "optimized-pre-vertex-worker": ("Previous build (pre-vertex-worker)", "optimized_pre_vertex_worker_status.json", "runtime_build_optimized", "MyGameRecomp.pre-vertex-worker"),
