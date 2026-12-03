@@ -1,4 +1,4 @@
-# AutoBench 0.0.69 (experimental)
+# AutoBench 0.0.70 (experimental)
 
 Update the launcher. Select the existing completed lift and decrypted EBOOT.
 If the optimized runtime was not already built with 0.0.64's vertex patch,
@@ -39,3 +39,7 @@ Test fixtures are in tests/test_autobench.py. Target execution remains unverifie
 ## Learn menu sequence (0.0.69)
 
 Select the same lift and X11. Click Learn menu sequence (one boot). Startup confirmations behave as in 0.0.68. After the menu phase anchor (cache ready or GameData callback), use only the launcher Controllers virtual buttons to select the desired scene. Do not send further commands once the scene loads; let the 300-second boot finish. Up to 20 admitted virtual presses in the first 150 seconds after the anchor are saved locally to autobench_menu_sequence.json after a successful calibration. Re-learning replaces the profile only on success. Physical input is not recorded. Select 300 seconds before Run A/B; both arms replay the saved sequence relative to their own anchor, aborting comparison if an expected press is not admitted. Timing and admission do not prove the same scene is reached; validate visually. No runtime rebuild or automatic upload. The original boot settings and game workspace are unchanged.
+
+## Recover menu from previous tests (0.0.70)
+
+Select the same completed lift and click Recover menu from previous tests. No game launch or recompilation is required. Searches the lift's previous optimized boot directories newest first, skipping AutoBench runs, headless/forced/truncated runs and runs without a swapchain or at least 120 seconds of elapsed time. Uses timestamped virtual-input events in boot_timeline.json, or matches all FPS log samples against finalized fps_samples.json and brackets physical/virtual input and the startup boundary. Rejects timing uncertainty above four seconds; physical logging is capped and captures neither full holds nor analog motion. Imports the first menu-like cluster of up to six commands after the startup boundary, ending at an unsupported command, 15-second gap or 150-second limit. This is a candidate, not proof of menu state or gameplay. Review the printed sequence and verify the first replay visually. The importer will not overwrite an existing menu sequence; successful Learn menu sequence can replace it. The local autobench_history_import.json records the source, method and rejected candidates. If no suitable history exists, use the learning function. No uploads or game data changes.
