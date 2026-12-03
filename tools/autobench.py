@@ -126,9 +126,11 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
         raise ValueError("Build optimized runtime from 0.0.64 or later before AutoBench")
     profile_path = run / "autobench_menu_sequence.json"
     sequence = None
+    metadata_path = run / "autobench_menu_sequence_meta.json"
     if not learn_menu and profile_path.is_file():
         sequence = valid_sequence(read_json(profile_path))
-        if len(sequence) <= 20:
+        metadata = read_json(metadata_path) if metadata_path.is_file() else {}
+        if len(sequence) <= 20 and metadata.get("schema") != 2:
             # Old profiles silently stopped at twenty commands. Recover only
             # from the matching original learning boot, never an A/B replay.
             from autobench_history import recover_learning
@@ -138,6 +140,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
                 sequence = valid_sequence(restored["sequence"])
                 write_json(profile_path,sequence)
                 write_json(run/"autobench_recovery.json",restored)
+                write_json(metadata_path,{"schema":2,"source":"historical_recovery","boot_id":restored["boot_id"]})
                 print(f"AutoBench: restored {len(sequence)} commands from original learning log.",flush=True)
             elif len(sequence) == 20:
                 raise ValueError("Legacy recording reached its 20-command cap. Run Learn menu sequence again for full capture.")
@@ -192,6 +195,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
                             raise ValueError("Input capture incomplete: unsupported command or recording safety limit")
                         learned = valid_sequence(menu.get("menu_recorded"))
                         write_json(profile_path, learned)
+                        write_json(metadata_path,{"schema":2,"source":"full_learning","boot_id":row["boot_id"]})
                         print(f"AutoBench: saved {len(learned)} commands, including {sum(e['button']=='start' for e in learned)} Start presses.", flush=True)
                     except (ValueError, OSError) as exc:
                         row["complete"] = False
