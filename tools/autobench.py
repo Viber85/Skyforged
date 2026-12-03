@@ -14,6 +14,8 @@ import uuid
 import zipfile
 import virtual_pad
 import benchmark_checkpoint
+import benchmark_scene
+import rsx_benchmark_patch
 import re
 import signal
 from startup_confirm import MAX_COMMANDS, MAX_OFFSET
@@ -38,14 +40,14 @@ def median(values):
     values = [v for v in values if number(v)]
     return round(statistics.median(values), 4) if values else None
 
-def collect(folder, seconds, arm, rc):
+def collect(folder, seconds, arm, rc, experiment="aa"):
     status = read_json(folder / "boot_status.json")
     fps = read_json(folder / "fps_samples.json")
     profile = read_json(folder / "rsx_performance_report.json")
     timeline = read_json(folder / "frame_timeline_report.json")
     if status.get("boot_id") != folder.name or fps.get("boot_id") != folder.name or fps.get("partial"):
         raise ValueError("Missing or stale boot report")
-    expected = MODES[arm][2:]
+    expected = "rsx-vertex-worker-test" if experiment=="vertex-worker" and arm=="candidate" else MODES[arm][2:]
     if status.get("diagnostics_mode") != expected or status.get("runtime_variant") != "optimized":
         raise ValueError("Unexpected boot configuration")
     samples = [s for s in fps.get("samples", []) if number(s.get("t")) and WINDOW[0] <= s["t"] < WINDOW[1]]
@@ -67,6 +69,11 @@ def collect(folder, seconds, arm, rc):
                 and "Guest PPU entry running" in status.get("milestones", [])
                 and profile.get("status") == "observed"
                 and vertex is None and not flight.get("enabled") and not flight.get("submitted") )
+    worker=status.get("vertex_worker",{})
+    if experiment=="vertex-worker" and arm=="candidate":
+        complete=complete and number(worker.get("jobs")) and worker["jobs"]>0
+    else:
+        complete=complete and not worker.get("jobs")
     metrics = {
         "host_fps_sample_median_100_120s": median([s.get("display") for s in samples]),
         "guest_fps_sample_median_100_120s": median([s.get("guest") for s in samples]),
@@ -91,6 +98,7 @@ def collect(folder, seconds, arm, rc):
             "vertex_fast": vertex, "inflight": flight, "metrics": metrics,
             "benchmark_checkpoint": status.get("benchmark_checkpoint"),
             "fmv_open_events": fmv_events(folder),
+            "benchmark_scene":status.get("benchmark_scene"),"vertex_worker":worker,
             "scene_verified": False}
 
 def fmv_events(folder):
@@ -209,7 +217,7 @@ def restore_full_boot(run,checkpoint_id,profile_path,metadata_path,driver):
         return True
     return False
 
-def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_checkpoint=False):
+def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_checkpoint=False, experiment="aa"):
     run = run.resolve(strict=True)
     elf = Path(elf).expanduser().resolve(strict=True)
     pad_file = Path(pad_file).resolve(strict=True)
@@ -218,6 +226,11 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
     runtime = read_json(run / "optimized_runtime_status.json")
     if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_flush_profile") != "vk-flush-reasons-v5-color-retire":
         raise ValueError("Build optimized runtime with color retirement support before AutoBench")
+    if experiment not in ("aa","vertex-worker") or (learn_menu and experiment!="aa"):
+        raise ValueError("Invalid benchmark experiment")
+    patch=runtime.get("runtime_patch",{})
+    if patch.get("benchmark_window_profile")!=rsx_benchmark_patch.WINDOW_PROFILE or (experiment=="vertex-worker" and patch.get("rsx_vertex_worker_profile")!=rsx_benchmark_patch.PROFILE):
+        raise ValueError("Build optimized runtime from 0.0.77 before benchmark")
     checkpoint = None if no_checkpoint else benchmark_checkpoint.current(run)
     checkpoint_id = checkpoint["id"] if checkpoint else None
     # Schema 3 captures the entire boot, separate from legacy anchor-relative recordings.
@@ -241,9 +254,12 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                "note": "A/A repeatability only: identical synchronous color-retirement profiles; frames in flight and vertex fast disabled. Shared asset workspace and caches; save copies isolated when pinned. Full boot input capture/replay, no automatic Cross. FMV file opens are hints only; no scene verification or performance winner.",
                "runs": [], "comparison": {}}
     def save():
-        summary["comparison"] = comparison(summary["runs"])
+        eligible=[r for r in summary["runs"] if r.get("pair_valid")]
+        summary["comparison"] = comparison(eligible)
         write_json(out / "autobench_report.json", summary)
-    summary["experiment"] = "aa-repeatability"
+    summary["experiment"] = "aa-repeatability" if experiment=="aa" else "vertex-worker-ab"
+    summary["pairs_validated"]=[]
+    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+("A/A repeatability." if experiment=="aa" else "A/B: bounded single vertex worker only in B.")+" Shared post-FMV sample window; FMV and level log markers are not verified gameplay. Whole-boot profiler and frame trace are diagnostic only. No automatic winner."
     summary["benchmark_checkpoint"] = checkpoint
     summary["save_mode"] = "checkpoint" if checkpoint else "fresh"
     summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
@@ -261,7 +277,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                 cmd = [sys.executable, str(TOOLS / "boot_probe.py"), "boot-assets", str(run),
                        "--elf", str(elf), "--seconds", str(seconds), "--driver", driver,
                        "--engine", "dispatch", "--variant", "optimized", "--real-admission",
-                       "--pad-file", str(pad_file), "--full-boot-input", MODES[arm]]
+                       "--pad-file", str(pad_file), "--full-boot-input", "--rsx-vertex-worker-test" if experiment=="vertex-worker" and arm=="candidate" else MODES[arm]]
                 if checkpoint_id:
                     cmd.extend(["--benchmark-checkpoint",checkpoint_id])
                 if learn_menu:
@@ -275,7 +291,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                 try:
                     if len(new) != 1:
                         raise ValueError("Expected exactly one new boot directory")
-                    row = collect(new[0], seconds, arm, rc)
+                    row = collect(new[0], seconds, arm, rc, experiment)
                 except (OSError, ValueError, KeyError, TypeError) as e:
                     row = {"arm": arm, "complete": False, "return_code": rc,
                            "error": str(e), "boot_id": new[0].name if len(new) == 1 else None}
@@ -306,6 +322,8 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                     except (ValueError, OSError) as exc:
                         row["complete"] = False
                         row["error"] = str(exc)
+                row["pair"]=i+1
+                row["pair_valid"]=False
                 summary["runs"].append(row)
                 save()
                 if not row.get("complete"):
@@ -313,6 +331,33 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                     summary["state"] = "incomplete"
                     save()
                     return out, False
+            if not learn_menu:
+                group=summary["runs"][-2:]
+                window,reason=benchmark_scene.pair_window(group[0].get("benchmark_scene"),group[1].get("benchmark_scene"),seconds)
+                if window:
+                    for row in group:
+                        fps=read_json(run/row["boot_id"]/"fps_samples.json")["samples"]
+                        samples=[s for s in fps if number(s.get("t")) and window[0]<=s["t"]<window[1]]
+                        display=median([s.get("display") for s in samples])
+                        guest=median([s.get("guest") for s in samples])
+                        row["measurement_window_s"]=list(window)
+                        row["measurement_sample_count"]=len(samples)
+                        row["metrics"]["host_fps_post_fmv_sample_median"]=display
+                        row["metrics"]["guest_fps_post_fmv_sample_median"]=guest
+                        row["metrics"].pop("host_fps_sample_median_100_120s",None)
+                        row["metrics"].pop("guest_fps_sample_median_100_120s",None)
+                        if len(samples)<3 or not display or not guest:
+                            reason="insufficient positive FPS samples in shared window"
+                valid=window is not None and reason is None
+                for row in group:
+                    row["pair_valid"]=valid
+                summary["pairs_validated"].append({"pair":i+1,"valid":valid,"window_s":list(window) if window else None,"reason":reason})
+                save()
+                if not valid:
+                    summary["state"]="incomplete"
+                    save()
+                    print("AutoBench pair rejected: "+str(reason),flush=True)
+                    return out,False
         summary["state"] = "completed"
         save()
         return out, True
@@ -340,18 +385,19 @@ def main():
     p.add_argument("--pad-file", type=Path)
     p.add_argument("--learn-menu", action="store_true")
     p.add_argument("--no-checkpoint", action="store_true")
+    p.add_argument("--experiment",choices=("aa","vertex-worker"),default="aa")
     a = p.parse_args()
     def interrupted(signum, frame):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM,interrupted)
     try:
         if a.pad_file is not None:
-            _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, a.pad_file, a.learn_menu, a.no_checkpoint)
+            _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, a.pad_file, a.learn_menu, a.no_checkpoint, a.experiment)
         else:
             with tempfile.TemporaryDirectory(prefix="sky-pad-") as directory:
                 pad = Path(directory) / "pad.txt"
                 pad.touch(mode=0o600)
-                _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, pad, a.learn_menu, a.no_checkpoint)
+                _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, pad, a.learn_menu, a.no_checkpoint, a.experiment)
     except KeyboardInterrupt:
         p.exit(130,"AutoBench cancelled\n")
     except (OSError, ValueError, RuntimeError) as e:
