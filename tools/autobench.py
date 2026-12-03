@@ -13,6 +13,7 @@ import time
 import uuid
 import zipfile
 import virtual_pad
+from startup_confirm import MAX_COMMANDS, MAX_OFFSET
 
 TOOLS = Path(__file__).resolve().parent
 MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-vertex-test"}
@@ -102,14 +103,14 @@ def comparison(rows):
     return results
 
 def valid_sequence(sequence):
-    if not isinstance(sequence,list) or not 1 <= len(sequence) <= 20:
-        raise ValueError("Menu sequence must contain 1–20 virtual presses")
+    if not isinstance(sequence,list) or not 1 <= len(sequence) <= MAX_COMMANDS:
+        raise ValueError(f"Input sequence must contain 1–{MAX_COMMANDS} virtual presses")
     last = -1
     for event in sequence:
         if not isinstance(event,dict) or event.get("button") not in virtual_pad.MASKS:
             raise ValueError("Invalid recorded menu button")
         t = event.get("offset_s")
-        if not number(t) or t > 150 or t < last:
+        if not number(t) or t > MAX_OFFSET or t < last:
             raise ValueError("Invalid recorded menu timing")
         last = t
     return sequence
@@ -127,13 +128,26 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
     sequence = None
     if not learn_menu and profile_path.is_file():
         sequence = valid_sequence(read_json(profile_path))
+        if len(sequence) <= 20:
+            # Old profiles silently stopped at twenty commands. Recover only
+            # from the matching original learning boot, never an A/B replay.
+            from autobench_history import recover_learning
+            restored = recover_learning(run, sequence)
+            if restored is not None:
+                write_json(run/"autobench_menu_sequence_legacy.json",sequence)
+                sequence = valid_sequence(restored["sequence"])
+                write_json(profile_path,sequence)
+                write_json(run/"autobench_recovery.json",restored)
+                print(f"AutoBench: restored {len(sequence)} commands from original learning log.",flush=True)
+            elif len(sequence) == 20:
+                raise ValueError("Legacy recording reached its 20-command cap. Run Learn menu sequence again for full capture.")
     if sequence and seconds < 300:
         raise ValueError("Recorded menu sequence requires a 300-second boot")
     out = run / ("autobench-" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     out.mkdir(mode=0o700)
     summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
                "driver": driver, "engine": "dispatch", "runtime": "optimized",
-               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; bounded experimental startup Cross attempts; manual virtual controller available; no replay or scene verification. FPS samples are not per-frame measurements. No automatic winner.",
+               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; bounded experimental startup Cross attempts; full timed virtual input replay; scene verification absent. FPS samples are not per-frame measurements. No automatic winner.",
                "runs": [], "comparison": {}}
     def save():
         summary["comparison"] = comparison(summary["runs"])
@@ -155,7 +169,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
                        "--pad-file", str(pad_file), "--auto-confirm-startup", MODES[arm]]
                 if learn_menu:
                     cmd.append("--learn-menu")
-                    print("AutoBench: use virtual Controller buttons at the main menu; stop entering commands once the desired scene loads.", flush=True)
+                    print("AutoBench: use virtual Controller buttons throughout the entire boot, including gameplay and cutscene skips. Let the timed boot finish.", flush=True)
                 elif sequence:
                     cmd.extend(["--menu-sequence", str(profile_path)])
                 # Same process group as launcher so its existing Cancel stops both processes.
@@ -174,9 +188,11 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
                     row["error"] = "Recorded menu sequence was not fully admitted"
                 if learn_menu and row.get("complete"):
                     try:
+                        if menu.get("recording_overflow"):
+                            raise ValueError("Input capture incomplete: unsupported command or recording safety limit")
                         learned = valid_sequence(menu.get("menu_recorded"))
                         write_json(profile_path, learned)
-                        print("AutoBench: saved menu sequence for this lift.", flush=True)
+                        print(f"AutoBench: saved {len(learned)} commands, including {sum(e['button']=='start' for e in learned)} Start presses.", flush=True)
                     except (ValueError, OSError) as exc:
                         row["complete"] = False
                         row["error"] = str(exc)
