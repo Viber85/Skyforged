@@ -147,6 +147,114 @@ def scan(run):
             rejected.append({"boot_id":folder.name,"reason":str(e)[:160]})
     return None,rejected
 
+def recover_learning(run, prefix):
+    """Repair a legacy capped recording using its original manual Learn boot.
+
+    Keep the known exact prefix; retain later logged virtual presses in order.
+    Use known admissions first, then interpolate within matched FPS brackets.
+    Refuse incomplete or ambiguous evidence rather than invent missing presses.
+    """
+    from startup_confirm import MAX_COMMANDS, MAX_OFFSET
+    for folder in sorted(run.glob("boot-*"),reverse=True):
+        if not folder.is_dir() or folder.is_symlink():
+            continue
+        try:
+            status=read(folder/"boot_status.json")
+            info=status.get("input",{})
+            learned=info.get("startup_confirm") or {}
+            if (status.get("boot_id")!=folder.name or status.get("log_truncated")
+                or status.get("forced_kill") or status.get("headless_fallback")
+                or status.get("shutdown_reason")!="time_limit"
+                or learned.get("menu_recorded")!=prefix or learned.get("menu_sent")
+                or learned.get("recording_schema")==2):
+                continue
+            fps=read(folder/"fps_samples.json")
+            if fps.get("boot_id")!=folder.name or fps.get("partial"):
+                continue
+            with (folder/"boot.log").open(encoding="utf-8",errors="replace") as f:
+                lines=f.readlines()
+            # Ensure every post-boundary virtual event is represented by the
+            # bracketed stream, including events near the end of the run.
+            after=False
+            raw=[]
+            for line in lines:
+                if anchor(line):
+                    after=True
+                elif after and VIRTUAL.search(line):
+                    raw.append(line)
+            events=bracket_events(lines,fps.get("samples",[]))
+            origin=None
+            entries=[]
+            for lo,hi,line in events:
+                if origin is None:
+                    if anchor(line):
+                        origin=(lo,hi)
+                    continue
+                m=VIRTUAL.search(line)
+                if m:
+                    entries.append((lo,hi,int(m[1],16)))
+            if origin is None or len(entries)!=len(raw) or len(entries)<=len(prefix) or len(entries)>MAX_COMMANDS:
+                continue
+            if [MASK_TO_BUTTON.get(e[2]) for e in entries[:len(prefix)]]!=[e["button"] for e in prefix]:
+                continue
+            # Derive the boundary clock from the matched prefix when possible.
+            known=learned.get("admissions",[])
+            known_after=[e for e in known if e.get("t",-1)>=origin[0]]
+            exact=[]
+            for e in known_after:
+                mask=int(e["mask"],16)
+                exact.append((e["t"],mask))
+            if [m for _,m in exact]!=[m for _,_,m in entries[:len(exact)]]:
+                exact=[]
+            base=(origin[0]+origin[1])/2
+            if len(exact)>=len(prefix):
+                estimates=[exact[i][0]-e["offset_s"] for i,e in enumerate(prefix)]
+                if max(estimates)-min(estimates)>0.25:
+                    continue
+                base=sum(estimates)/len(estimates)
+            seq=[dict(e) for e in prefix]
+            i=len(prefix)
+            interpolated=0
+            while i<len(entries):
+                lo,hi,mask=entries[i]
+                button=MASK_TO_BUTTON.get(mask)
+                if button is None:
+                    raise ValueError("Unsupported recorded virtual input")
+                if i<len(exact):
+                    t=exact[i][0]-base
+                    if t<seq[-1]["offset_s"]-0.05:
+                        raise ValueError("Nonmonotonic recovered admission")
+                    seq.append({"button":button,"offset_s":round(max(t,seq[-1]["offset_s"]),3)})
+                    i+=1
+                    continue
+                if hi-lo>MAX_BRACKET or origin[1]-origin[0]>MAX_BRACKET:
+                    raise ValueError("Remaining input timing is too uncertain")
+                j=i+1
+                while j<len(entries) and entries[j][:2]==(lo,hi):
+                    j+=1
+                start=max(lo-base,seq[-1]["offset_s"])
+                end=hi-base
+                if end<=start or (end-start)/(j-i+1)<0.02:
+                    raise ValueError("Insufficient time to separate recovered inputs")
+                for k in range(i,j):
+                    button=MASK_TO_BUTTON.get(entries[k][2])
+                    if button is None:
+                        raise ValueError("Unsupported recorded virtual input")
+                    t=start+(end-start)*(k-i+1)/(j-i+1)
+                    seq.append({"button":button,"offset_s":round(t,3)})
+                    interpolated+=1
+                i=j
+            if seq[-1]["offset_s"]>MAX_OFFSET:
+                continue
+            return {"boot_id":folder.name,"sequence":seq,
+                    "exact_prefix_count":len(prefix),"interpolated_count":interpolated,
+                    "start_count":sum(e["button"]=="start" for e in seq),
+                    "scene_verified":False,
+                    "note":"Original learning boot; later timestamps reconstructed from admissions and FPS brackets. Verify cutscene transitions visually."}
+        except (OSError,ValueError,TypeError,KeyError,IndexError):
+            continue
+    return None
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("run",type=Path)
