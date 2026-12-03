@@ -158,6 +158,47 @@ class AutoBenchTests(unittest.TestCase):
                 (folder/"boot_status.json").write_text(json.dumps(status))
                 self.assertFalse(bench.collect(folder,180,arm,0,"single-pipeline")["complete"])
 
+    def test_single_batch_isolated_and_observed_limit(self):
+        import rsx_batch_test as batch_test
+        env={}
+        kwargs=dict(enabled=True,max_draws=1024,flush_profile=True,color_init=True,color_retire=True)
+        with self.assertRaises(ValueError):
+            batch_test.configure(env,**kwargs)
+        batch_test.configure(env,single_present_batch=True,**kwargs)
+        self.assertEqual(env["VK_DRAW_BATCH_MAX"],"1024")
+        self.assertEqual(env["SKY_VK_RETIRE_COLOR"],"1")
+        with self.assertRaises(ValueError):
+            batch_test.configure(env,single_present_batch=True,**dict(kwargs,max_draws=2048))
+        with self.assertRaises(ValueError):
+            batch_test.configure(env,single_present_batch=True,**dict(kwargs,direct=True))
+        self.assertEqual(bench.arm_flags("single-batch","control"),["--rsx-single-present-test"])
+        self.assertEqual(bench.arm_flags("single-batch","candidate"),
+                         ["--rsx-single-present-test","--rsx-batch-1024-test"])
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            for arm,limit in (("control",512),("candidate",1024)):
+                self.fixture(folder,arm)
+                status=json.loads((folder/"boot_status.json").read_text())
+                peak={k:v//2 for k,v in bench.BATCH_CAPACITY.items()}
+                status.update(diagnostics_mode=bench.expected_mode("single-batch",arm),
+                    single_present={"observed":True,"pending":128,"counter":0,"skipped":0,"ambiguous":0},
+                    rsx_batch={"activation":"confirmed","max_draws_requested":limit,
+                        "max_draws_observed":limit,"direct_submit_errors":0,"swapchain_errors":0,
+                        "color_retire":{"requested":True,"activation":"confirmed","failed":0},
+                        "flush_profile":{"observed_limit":limit,"errors":0,"flushes":3,
+                            "reasons":[dict(peak,reason="op_limit",max_operations=limit,count=3,submit_us=100)]}})
+                (folder/"boot_status.json").write_text(json.dumps(status))
+                row=bench.collect(folder,180,arm,0,"single-batch")
+                self.assertTrue(row["complete"])
+                self.assertEqual(row["batch_diagnostics"]["utilization_percent"]["vb_high_water"],50)
+                status["rsx_batch"]["max_draws_observed"]=256
+                (folder/"boot_status.json").write_text(json.dumps(status))
+                self.assertFalse(bench.collect(folder,180,arm,0,"single-batch")["complete"])
+                status["rsx_batch"]["max_draws_observed"]=limit
+                status["rsx_batch"]["flush_profile"]["reasons"][0]["ib_high_water"]=17<<20
+                (folder/"boot_status.json").write_text(json.dumps(status))
+                self.assertFalse(bench.collect(folder,180,arm,0,"single-batch")["complete"])
+
     def test_missing_display(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
