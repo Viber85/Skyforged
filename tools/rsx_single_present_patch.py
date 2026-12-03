@@ -46,12 +46,8 @@ u32 sky_host_flip_count(void)
 }
 static int sky_single_host_enabled(void)
 {
-    static int enabled=-1;
-    if (enabled<0) {
-        const char* e=getenv("SKY_HOST_SINGLE_PRESENT");
-        enabled=e && !strcmp(e,"1");
-    }
-    return enabled;
+    const char* e=getenv("SKY_HOST_SINGLE_PRESENT");
+    return e && !strcmp(e,"1");
 }
 '''
 
@@ -114,7 +110,7 @@ struct SkyHostPresent {
             last=id;
             ++pending;
         }
-        if (!((pending+counter+skipped)&127ull) || skipped==1) report();
+        if (!((pending+counter+skipped)&127ull) || (pending+counter+skipped)==1) report();
     }
     void counter_present() {
         // Consume pending after drain before checking counter fallback.
