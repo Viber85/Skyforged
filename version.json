@@ -1,5 +1,5 @@
 {
-  "version": "0.0.68",
+  "version": "0.0.69",
   "impact": "launcher",
-  "notes": "AutoBench startup retries: independent timer, up to five virtual Cross presses during seconds 28–55 after display readiness, wait for pad consumption, stop on cache mount/GameData success or headless fallback. Report queued attempts and observed admissions. Heuristic based on prior boot logs; screen progression unverified. No runtime rebuild."
+  "notes": "AutoBench Learn menu sequence: keep 0.0.68 startup confirmations, record admitted virtual controller commands after the startup boundary in a dedicated 300-second boot, save a local profile and replay it in both A/B arms relative to their observed boundary. Up to 20 commands within 150 seconds of anchor; reject missing replay admission. Physical controller recording and visual scene matching not implemented. No runtime rebuild."
 }
