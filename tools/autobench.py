@@ -12,6 +12,7 @@ import tempfile
 import time
 import uuid
 import zipfile
+import virtual_pad
 
 TOOLS = Path(__file__).resolve().parent
 MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-vertex-test"}
@@ -100,7 +101,20 @@ def comparison(rows):
                         "delta_percent": round((y-x)/x*100, 2) if x and y is not None else None}
     return results
 
-def run_suite(run, elf, seconds, pairs, driver, pad_file):
+def valid_sequence(sequence):
+    if not isinstance(sequence,list) or not 1 <= len(sequence) <= 20:
+        raise ValueError("Menu sequence must contain 1–20 virtual presses")
+    last = -1
+    for event in sequence:
+        if not isinstance(event,dict) or event.get("button") not in virtual_pad.MASKS:
+            raise ValueError("Invalid recorded menu button")
+        t = event.get("offset_s")
+        if not number(t) or t > 150 or t < last:
+            raise ValueError("Invalid recorded menu timing")
+        last = t
+    return sequence
+
+def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
     run = run.resolve(strict=True)
     elf = Path(elf).expanduser().resolve(strict=True)
     pad_file = Path(pad_file).resolve(strict=True)
@@ -109,6 +123,12 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file):
     runtime = read_json(run / "optimized_runtime_status.json")
     if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_vertex_profile") != "vertex-active-plan-v1":
         raise ValueError("Build optimized runtime from 0.0.64 or later before AutoBench")
+    profile_path = run / "autobench_menu_sequence.json"
+    sequence = None
+    if not learn_menu and profile_path.is_file():
+        sequence = valid_sequence(read_json(profile_path))
+    if sequence and seconds < 300:
+        raise ValueError("Recorded menu sequence requires a 300-second boot")
     out = run / ("autobench-" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     out.mkdir(mode=0o700)
     summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
@@ -118,11 +138,12 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file):
     def save():
         summary["comparison"] = comparison(summary["runs"])
         write_json(out / "autobench_report.json", summary)
+    summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
     save()
     # Alternate order to reduce systematic warm-up bias.
     try:
         for i in range(pairs):
-            order = ("control", "candidate") if i % 2 == 0 else ("candidate", "control")
+            order = ("control",) if learn_menu else ("control", "candidate") if i % 2 == 0 else ("candidate", "control")
             for arm in order:
                 print(f"AutoBench pair {i+1}/{pairs}: {arm} ({seconds}s)", flush=True)
                 # Do not carry queued commands into the next boot.
@@ -132,6 +153,11 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file):
                        "--elf", str(elf), "--seconds", str(seconds), "--driver", driver,
                        "--engine", "dispatch", "--variant", "optimized", "--real-admission",
                        "--pad-file", str(pad_file), "--auto-confirm-startup", MODES[arm]]
+                if learn_menu:
+                    cmd.append("--learn-menu")
+                    print("AutoBench: use virtual Controller buttons at the main menu; stop entering commands once the desired scene loads.", flush=True)
+                elif sequence:
+                    cmd.extend(["--menu-sequence", str(profile_path)])
                 # Same process group as launcher so its existing Cancel stops both processes.
                 rc = subprocess.run(cmd, check=False).returncode
                 new = [p for p in run.glob("boot-*") if p.is_dir() and p.name not in before]
@@ -142,6 +168,18 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file):
                 except (OSError, ValueError, KeyError, TypeError) as e:
                     row = {"arm": arm, "complete": False, "return_code": rc,
                            "error": str(e), "boot_id": new[0].name if len(new) == 1 else None}
+                menu = row.get("startup_confirm") or {}
+                if sequence and (menu.get("menu_failed") or menu.get("menu_admitted") != len(sequence)):
+                    row["complete"] = False
+                    row["error"] = "Recorded menu sequence was not fully admitted"
+                if learn_menu and row.get("complete"):
+                    try:
+                        learned = valid_sequence(menu.get("menu_recorded"))
+                        write_json(profile_path, learned)
+                        print("AutoBench: saved menu sequence for this lift.", flush=True)
+                    except (ValueError, OSError) as exc:
+                        row["complete"] = False
+                        row["error"] = str(exc)
                 summary["runs"].append(row)
                 save()
                 if not row.get("complete"):
@@ -169,15 +207,16 @@ def main():
     p.add_argument("--pairs", type=int, choices=(1,3), default=1)
     p.add_argument("--driver", choices=("x11","wayland","auto"), default="x11")
     p.add_argument("--pad-file", type=Path)
+    p.add_argument("--learn-menu", action="store_true")
     a = p.parse_args()
     try:
         if a.pad_file is not None:
-            _, ok = run_suite(a.run, a.elf, a.seconds, a.pairs, a.driver, a.pad_file)
+            _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, a.pad_file, a.learn_menu)
         else:
             with tempfile.TemporaryDirectory(prefix="sky-pad-") as directory:
                 pad = Path(directory) / "pad.txt"
                 pad.touch(mode=0o600)
-                _, ok = run_suite(a.run, a.elf, a.seconds, a.pairs, a.driver, pad)
+                _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, pad, a.learn_menu)
     except (OSError, ValueError, RuntimeError) as e:
         p.exit(1, f"AutoBench: {e}\n")
     if not ok:
