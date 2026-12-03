@@ -56,6 +56,9 @@ class Window(QMainWindow):
         self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("Frame timeline (100–120 s)","timeline-test"),("Frames in flight (experimental)","rsx-inflight-test"),("RSX performance profiler","rsx-profiler")],"quiet-stall")
         for label,action in (("Boot test with assets","boot-assets"),("Launch game","launch-game")): self.button(p,label,action)
         p=self.pages["AutoBench"]; info=QLabel("Frames in flight A/B: same optimized binary, synchronous vs two-bank batching. Vertex Fast off in both. Choose a completed lift and 180 or 300 s in Runtime. Dispatch / real SPURS are selected automatically. Learn menu sequence using virtual Controller buttons throughout the entire 300 s boot, including cutscene skips. Use 300 s for replay. Recorded timing does not verify the scene. Results stay local."); info.setWordWrap(True); p.addWidget(info)
+        self.checkpoint_status=QLabel("No checkpoint pinned"); self.checkpoint_status.setWordWrap(True); p.addWidget(self.checkpoint_status)
+        self.combo(p,"checkpoint_boot","Checkpoint source (finished boot)",[],"")
+        self.pin_button=self.button(p,"Create benchmark checkpoint","checkpoint-pin")
         self.button(p,"Record full session (300 s)","autobench-learn")
         self.button(p,"Run A/B (2 boots)","autobench")
         self.button(p,"Run repeated A/B (6 boots)","autobench-repeat")
@@ -123,6 +126,9 @@ class Window(QMainWindow):
             a="boot-assets"; values.update(variant="optimized",seconds=300,detailed="dma-source")
         if a=="discovery-test":
             a="boot-assets"; values.update(variant="optimized",seconds=300,detailed="spurs")
+        if a=="checkpoint-pin":
+            if not values.get("checkpoint_boot"):return
+            if QMessageBox.question(self,"Benchmark checkpoint","Pin the selected boot save? Original save stays unchanged.")!=QMessageBox.Yes:return
         self.post(a,**values)
     def refresh(self):
         try:s=self.request("state")
@@ -148,6 +154,15 @@ class Window(QMainWindow):
                 if isinstance(w,QLineEdit):w.setText(str(v))
                 elif isinstance(w,QComboBox) and w.findData(v)>=0:w.setCurrentIndex(w.findData(v))
             self.restored=True
+        cp=s.get("checkpoint_choices",{}).get(cb.currentData(),{})
+        boots=cp.get("boots",[]); source=self.fields["checkpoint_boot"]; old_boot=source.currentData()
+        if [source.itemData(i) for i in range(source.count())]!=boots:
+            source.clear()
+            for b in boots:source.addItem(b,b)
+            idx=source.findData(old_boot)
+            if idx>=0:source.setCurrentIndex(idx)
+        meta=cp.get("current")
+        self.checkpoint_status.setText(cp.get("error") or ("Pinned "+meta["id"][:12]+" · "+("Recording ready" if cp.get("recorded") else "Record full session first") if meta else "No checkpoint pinned (legacy timed test)"))
         busy=s.get("busy",False); u=s.get("update_info",{}); self.status.setText(f"{s.get('result')}  ·  {s.get('action') or 'Idle'}  ·  {s.get('elapsed',0)} s")
         self.head.setText("SKYFORGED DEV  /  "+str(u.get("installed","")))
         mem=s.get("memory",{}); live=s.get("build_live",{})
@@ -170,6 +185,7 @@ class Window(QMainWindow):
         self.padinfo.setText("Virtual pad ready" if s.get("pad_ready") else "Launch game or boot test first")
         for btn in self.pads:btn.setEnabled(bool(s.get("pad_ready") and not s.get("pad_pending")))
         for btn,a in self.actions:btn.setEnabled(not busy and not u.get("restart") and (a!="update-install" or u.get("available",False)))
+        self.pin_button.setEnabled(not busy and bool(boots) and not u.get("restart"))
         self.cancel.setText("Cancel build" if building else "Cancel / stop game")
         self.cancel.setEnabled(busy and s.get("action")!="update-install")
         pr=s.get("progress") or {}; total=pr.get("total",0); done=pr.get("done",0)
