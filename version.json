@@ -1,5 +1,5 @@
 {
-  "version": "0.0.78",
+  "version": "0.0.79",
   "impact": "runtime",
-  "notes": "Experimental exact-byte fragment shader analysis memo A/B (existing pipeline handles and dynamic constants unchanged). Guest flip and host queue-present cadence aligned to shared post-FMV benchmark window, including mean FPS, median frame interval and 1% low. A/A retained, vertex worker archived, Frames in Flight disabled. Pre-memo runtime backup; incremental optimized O1 build required. Existing recordings preserved. Performance and visual correctness require target validation."
+  "notes": "Experimental batch-local exact descriptor memo A/B. Distinguish FIFO, host and explicit-buffer engine presents; report same-serial/surface zero-draw host repeat candidates in shared post-FMV window. No automatic present suppression. Pipeline memo remains separately selectable, Vertex Worker archived, Frames in Flight disabled. Pre-descriptor runtime backup; incremental optimized O1 build required; existing recordings preserved. Foundation CI passed on code changes; visual correctness and performance require target validation."
 }
