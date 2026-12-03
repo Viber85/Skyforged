@@ -255,7 +255,9 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                "runs": [], "comparison": {}}
     def save():
         eligible=[r for r in summary["runs"] if r.get("pair_valid")]
-        summary["comparison"] = comparison(eligible)
+        all_metrics=comparison(eligible)
+        summary["comparison"]={k:v for k,v in all_metrics.items() if k.endswith("_post_fmv_sample_median")}
+        summary["whole_boot_diagnostic_comparison"]={k:v for k,v in all_metrics.items() if k not in summary["comparison"]}
         write_json(out / "autobench_report.json", summary)
     summary["experiment"] = "aa-repeatability" if experiment=="aa" else "vertex-worker-ab"
     summary["pairs_validated"]=[]
