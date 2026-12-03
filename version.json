@@ -1,5 +1,5 @@
 {
-  "version": "0.0.84",
+  "version": "0.0.85",
   "impact": "runtime",
-  "notes": "Fix 0.0.83 GPU timestamp overlay generation failure: match the composed color-retirement shutdown sequence and destroy timestamp queries after the existing device-idle barrier, before retirement drain and guest shutdown. No change to benchmark configuration, sampling policy or normal launch. Retry incremental Build optimized runtime (O1); preserve existing recordings and runtime backup."
+  "notes": "Render Pass Profiler diagnostic A/B on identical Single Present batch 512 GPU timestamp baseline. Count main-buffer pass begins/ends, barriers, target dimensions and same-attachment adjacent draw candidates; sample first eight uninterrupted draws of selected batches with separate GPU timestamps. No pass merging or barrier removal. Incremental optimized O1 build required; pre-render-pass runtime backup and input recording preserved. Candidate reports potential merges, not proof of synchronization safety. Target visual correctness and profiling overhead require validation."
 }
