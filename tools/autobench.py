@@ -13,10 +13,11 @@ import time
 import uuid
 import zipfile
 import virtual_pad
+import rsx_inflight_patch
 from startup_confirm import MAX_COMMANDS, MAX_OFFSET
 
 TOOLS = Path(__file__).resolve().parent
-MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-vertex-test"}
+MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-inflight-test"}
 WINDOW = (100, 120)
 
 def read_json(path):
@@ -55,7 +56,10 @@ def collect(folder, seconds, arm, rc):
         return value if timeline.get("status") == "completed" and number(value) and value > 0 else None
     elapsed = status.get("elapsed_seconds")
     vertex = profile.get("vertex_fast")
-    observed = isinstance(vertex, dict) and number(vertex.get("draws")) and vertex["draws"] > 0
+    flight = status.get("rsx_inflight", {})
+    observed = (flight.get("enabled") is True and flight.get("final") is True and
+                number(flight.get("submitted")) and flight["submitted"] > 0 and
+                flight.get("waits") == flight["submitted"] and flight.get("pending") == 0)
     display_observed = any(number(s.get("display")) and s["display"] > 0 for s in fps.get("samples", []))
     complete = (display_observed and bool(status.get("swapchain")) and rc == 0 and status.get("shutdown_reason") == "time_limit"
                 and status.get("timed_out") is True and not status.get("forced_kill")
@@ -63,12 +67,14 @@ def collect(folder, seconds, arm, rc):
                 and number(elapsed) and elapsed >= seconds
                 and "Guest PPU entry running" in status.get("milestones", [])
                 and profile.get("status") == "observed"
-                and (observed if arm == "candidate" else vertex is None))
+                and vertex is None and (observed if arm == "candidate" else not flight.get("enabled") and not flight.get("submitted")) )
     metrics = {
         "host_fps_sample_median_100_120s": median([s.get("display") for s in samples]),
         "guest_fps_sample_median_100_120s": median([s.get("guest") for s in samples]),
         "guest_flip_median_ms": trace_metric("guest_flips"),
         "host_present_median_ms": trace_metric("host_presents"),
+        "inflight_submissions": flight.get("submitted",0),
+        "inflight_wait_total_ms": round(flight["wait_us"]/1000,3) if number(flight.get("wait_us")) else None,
         "vertex_prepare_mean_cpu_us": stage_metric("vertex_prepare", "mean_cpu_us"),
         "vertex_prepare_mean_wall_us": stage_metric("vertex_prepare", "mean_wall_us"),
         "fence_wait_mean_wall_us": stage_metric("fence_wait", "mean_wall_us"),
@@ -83,7 +89,7 @@ def collect(folder, seconds, arm, rc):
             "virtual_pad_presses": len(status.get("input", {}).get("admitted_presses", [])),
             "startup_confirm": status.get("input", {}).get("startup_confirm"),
             "trace_status": timeline.get("status"), "trace_dropped": timeline.get("dropped"),
-            "vertex_fast": vertex, "metrics": metrics,
+            "vertex_fast": vertex, "inflight": flight, "metrics": metrics,
             "scene_verified": False}
 
 def comparison(rows):
@@ -122,8 +128,8 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
     if not pad_file.is_file():
         raise ValueError("Invalid virtual pad file")
     runtime = read_json(run / "optimized_runtime_status.json")
-    if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_vertex_profile") != "vertex-active-plan-v1":
-        raise ValueError("Build optimized runtime from 0.0.64 or later before AutoBench")
+    if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_inflight_profile") != rsx_inflight_patch.PROFILE:
+        raise ValueError("Build optimized runtime from 0.0.72 or later before AutoBench")
     profile_path = run / "autobench_menu_sequence.json"
     sequence = None
     metadata_path = run / "autobench_menu_sequence_meta.json"
@@ -150,7 +156,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
     out.mkdir(mode=0o700)
     summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
                "driver": driver, "engine": "dispatch", "runtime": "optimized",
-               "note": "Same binary A/B, control=color retirement, candidate=vertex fast. Shared game workspace and caches; bounded experimental startup Cross attempts; full timed virtual input replay; scene verification absent. FPS samples are not per-frame measurements. No automatic winner.",
+               "note": "Same binary A/B, control=color retirement, candidate=two-bank capacity-driven inflight (vertex fast off in both). Shared game workspace and caches; bounded experimental startup Cross attempts; full timed virtual input replay; scene verification absent. FPS samples are not per-frame measurements. No automatic winner.",
                "runs": [], "comparison": {}}
     def save():
         summary["comparison"] = comparison(summary["runs"])
