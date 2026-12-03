@@ -259,6 +259,8 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         replacements[memo.ENGINE]=memo.transform_engine(replacements[memo.ENGINE])
         replacements[memo.VULKAN]=desc.transform_vulkan(memo.transform_vulkan(replacements[memo.VULKAN]))
         replacements[memo.GCM]=memo.transform_gcm(replacements.get(memo.GCM,(upstream/memo.GCM).read_text()))
+        import rsx_single_present_patch as single
+        replacements[memo.GCM]=single.transform_gcm(replacements[memo.GCM])
     root = port / "skyforged_event_overlay"
     for p, content in replacements.items():
         write_if_changed(root/p, content)
