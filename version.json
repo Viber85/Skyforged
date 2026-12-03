@@ -1,5 +1,5 @@
 {
-  "version": "0.0.80",
-  "impact": "runtime",
-  "notes": "Opt-in host Single Present A/B: coalesce pending and counter triggers by atomic flip generation. Preserve guest completion and original control path, classify repeats using existing cadence streams. Archive slower Descriptor Memo, keep Pipeline Memo separately selectable. Pre-single-present backup; incremental optimized O1 build required; existing recordings preserved. Native helper tests and pinned GCM compile checks added; target correctness and performance unverified."
+  "version": "0.0.81",
+  "impact": "launcher",
+  "notes": "Single Present confirmation with three alternating A/B pairs; combined A/B isolates Pipeline Memo on a Single Present baseline. Guest flip cadence is primary; retain texture full/sparse hash, lookup and upload diagnostics. No runtime source changes or rebuild after 0.0.80. Single Present remains opt-in pending visual validation; texture hash algorithm unchanged. Existing recordings preserved."
 }
