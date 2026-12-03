@@ -5,7 +5,7 @@ import time
 import virtual_pad
 
 class StartupConfirm:
-    def __init__(self, path, clock=time.monotonic):
+    def __init__(self, path, clock=time.monotonic, menu_sequence=None, learn_menu=False):
         self.path = path
         self.clock = clock
         self.started = clock()
@@ -19,6 +19,17 @@ class StartupConfirm:
         self.deadline_s = 55.0
         self.state = "waiting_for_startup"
         self.worker = None
+        self.boundary_s = None
+        self.learn_menu = learn_menu
+        self.menu_sequence = menu_sequence or []
+        self.menu_recorded = []
+        self.menu_sent = []
+        self.menu_index = 0
+        self.menu_failed = False
+        self.menu_pending_s = None
+        self.menu_pending_mask = None
+        self.menu_admitted = 0
+        self.headless = False
 
     def start(self):
         self.worker = threading.Thread(target=self._loop, daemon=True)
@@ -39,16 +50,33 @@ class StartupConfirm:
             if "window disabled, continuing headless" in line:
                 self.finished = True
                 self.state = "headless"
+                self.headless = True
             if ("SysCacheMount:" in line and " ready" in line) or "DataCheckCreate2: funcStat returned result=0" in line:
                 self.finished = True
                 self.state = "startup_boundary_observed"
+                if self.boundary_s is None:
+                    self.boundary_s = self.clock()-self.started
+                    print("AutoBench startup: menu phase anchor observed", flush=True)
             if "[cellPad] PAD_FILE press " in line:
                 match = re.search(r"PAD_FILE press (0x[0-9a-fA-F]+)", line)
                 if match and len(self.admissions) < 32:
                     self.admissions.append({"t": round(elapsed,2), "mask":match[1]})
+                    if self.boundary_s is not None:
+                        offset = self.clock()-self.started-self.boundary_s
+                        mask = int(match[1],16)
+                        button = next((k for k,v in virtual_pad.MASKS.items() if v == mask), None)
+                        if self.learn_menu and button and 0 <= offset <= 150 and len(self.menu_recorded) < 20:
+                            self.menu_recorded.append({"offset_s": round(offset,2), "button":button})
+                            print(f"AutoBench learned menu: {button} at +{offset:.1f}s", flush=True)
+                        if self.menu_pending_mask == mask:
+                            self.menu_admitted += 1
+                            self.menu_pending_mask = None
+                            self.menu_pending_s = None
 
     def tick(self, elapsed):
         with self.lock:
+            if self.boundary_s is not None and not self.headless:
+                self._menu_tick(elapsed)
             if self.finished:
                 return
             if elapsed >= self.deadline_s:
@@ -75,6 +103,36 @@ class StartupConfirm:
             self.state = "cross_queued"
             print(f"AutoBench startup: Cross #{len(self.attempts)} queued at {elapsed:.1f}s", flush=True)
 
+    def _menu_tick(self, elapsed):
+        if self.learn_menu or self.menu_failed:
+            return
+        if self.menu_pending_s is not None:
+            if elapsed-self.menu_pending_s > 8:
+                self.menu_failed = True
+                print("AutoBench menu replay stopped: no input admission", flush=True)
+            return
+        if self.menu_index >= len(self.menu_sequence):
+            return
+        event = self.menu_sequence[self.menu_index]
+        due = self.boundary_s + event["offset_s"]
+        if elapsed < due:
+            return
+        if elapsed > due + 5:
+            self.menu_failed = True
+            return
+        try:
+            if self.path.stat().st_size:
+                return
+            virtual_pad.send(self.path, event["button"])
+        except (OSError, ValueError):
+            self.menu_failed = True
+            return
+        self.menu_pending_s = elapsed
+        self.menu_pending_mask = virtual_pad.MASKS[event["button"]]
+        self.menu_sent.append({"button":event["button"],"offset_s":round(elapsed-self.boundary_s,2)})
+        self.menu_index += 1
+        print("AutoBench menu replay: "+event["button"], flush=True)
+
     def close(self):
         self.stop_event.set()
         if self.worker:
@@ -84,4 +142,8 @@ class StartupConfirm:
         with self.lock:
             return {"state": self.state, "display_ready": self.display_ready,
                     "attempts_s": list(self.attempts), "admissions": list(self.admissions),
-                    "window_s": [28,55], "screen_verified": False}
+                    "window_s": [28,55], "screen_verified": False,
+                    "menu_anchor_observed": self.boundary_s is not None,
+                    "menu_recorded": list(self.menu_recorded), "menu_sent": list(self.menu_sent),
+                    "menu_expected": len(self.menu_sequence), "menu_admitted": self.menu_admitted,
+                    "menu_failed": self.menu_failed or self.menu_pending_s is not None}
