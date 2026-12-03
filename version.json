@@ -1,5 +1,5 @@
 {
-  "version": "0.0.71",
-  "impact": "launcher",
-  "notes": "Full AutoBench virtual command capture across 300 seconds; remove 20-command and 32-admission truncation, report Start counts, 20 ms polling. Attempt recovery of capped legacy learning profile from original local boot log, preserving backup and timing uncertainty. Require relearn when capped profile cannot be repaired. No runtime rebuild; scene equivalence unverified."
+  "version": "0.0.72",
+  "impact": "runtime",
+  "notes": "Experimental Soulbrandt-inspired two-bank Vulkan batching: capacity-driven submissions may overlap recording of the next batch; separate command/fence, descriptor and upload resources, synchronous guest-visible boundaries, fence-protected reuse. Extra 176 MiB upload capacity. AutoBench A/B isolates inflight OFF/ON with vertex fast off. No SPU/PPU or guest lift changes. Incremental optimized runtime build required; preserve previous executable. Native execution and scene equality unverified."
 }
