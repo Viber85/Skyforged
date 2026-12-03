@@ -27,10 +27,12 @@ from startup_confirm import MAX_COMMANDS, MAX_OFFSET
 TOOLS = Path(__file__).resolve().parent
 MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-color-retire-test"}
 WINDOW = (100, 120)
-EXPERIMENTS=("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present","single-pipeline")
+EXPERIMENTS=("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present","single-pipeline","single-batch")
 PRIMARY_METRIC="guest_post_fmv_mean_fps"
 
 def arm_flags(experiment,arm):
+    if experiment=="single-batch":
+        return ["--rsx-single-present-test"] + (["--rsx-batch-1024-test"] if arm=="candidate" else [])
     if experiment=="single-pipeline":
         return ["--rsx-single-present-test"] + (["--rsx-pipeline-memo-test"] if arm=="candidate" else [])
     flags={"vertex-worker":"--rsx-vertex-worker-test","pipeline-memo":"--rsx-pipeline-memo-test",
@@ -38,6 +40,8 @@ def arm_flags(experiment,arm):
     return [flags.get(experiment,MODES[arm]) if arm=="candidate" else MODES[arm]]
 
 def expected_mode(experiment,arm):
+    if experiment=="single-batch":
+        return "rsx-single-batch-1024-test" if arm=="candidate" else "rsx-single-present-test"
     if experiment=="single-pipeline":
         return "rsx-single-pipeline-test" if arm=="candidate" else "rsx-single-present-test"
     return arm_flags(experiment,arm)[0][2:]
@@ -57,6 +61,51 @@ def number(v):
 def median(values):
     values = [v for v in values if number(v)]
     return round(statistics.median(values), 4) if values else None
+
+# Fixed capacities from pinned SDK rsx_vulkan_backend.c (VK_EB_*).
+BATCH_CAPACITY={"vb_high_water":64<<20,"ib_high_water":16<<20,
+                "ub_high_water":32<<20,"staging_high_water":64<<20,
+                "sets_high_water":1024}
+
+def batch_diagnostics(batch):
+    flush=batch.get("flush_profile",{})
+    rows=flush.get("reasons",[])
+    if not rows:
+        return {}
+    high={k:max(r[k] for r in rows) for k in BATCH_CAPACITY
+          if all(number(r.get(k)) for r in rows)}
+    return {"limit_requested":batch.get("max_draws_requested"),
+            "limit_observed":batch.get("max_draws_observed"),
+            "flush_limit_observed":flush.get("observed_limit"),
+            "final":flush.get("final",False),"errors":flush.get("errors"),
+            "flushes":flush.get("flushes"),"operations":flush.get("operations"),
+            "submit_wait_ms":flush.get("submit_wait_ms"),
+            "reported_draws":batch.get("reported_draws"),
+            "reported_submissions":batch.get("reported_submissions"),
+            "high_water":high,"capacity":dict(BATCH_CAPACITY),
+            "utilization_percent":{k:round(100*v/BATCH_CAPACITY[k],2) for k,v in high.items()},
+            "reasons":rows,"color_retire":batch.get("color_retire",{}),
+            "note":"Last observed cumulative counters; not necessarily final. Buffer peaks describe observed batches, not allocation totals or exclusive GPU time."}
+
+def valid_batch_profile(batch,diag,limit):
+    color=diag.get("color_retire",{})
+    return (batch.get("activation")=="confirmed"
+            and diag.get("limit_requested")==limit
+            and diag.get("limit_observed")==limit
+            and diag.get("flush_limit_observed")==limit
+            and diag.get("errors")==0
+            and batch.get("direct_submit_errors")==0
+            and batch.get("swapchain_errors")==0
+            and not batch.get("direct_present_requested")
+            and not batch.get("present_thread_requested")
+            and color.get("requested") is True
+            and color.get("activation")=="confirmed"
+            and color.get("failed")==0
+            and set(diag.get("high_water",{}))==set(BATCH_CAPACITY)
+            and all(0<=v<=BATCH_CAPACITY[k] for k,v in diag["high_water"].items())
+            and number(diag.get("flushes")) and diag["flushes"]>0
+            and all(number(r.get("max_operations")) and r["max_operations"]<=limit
+                    for r in diag.get("reasons",[])))
 
 def collect(folder, seconds, arm, rc, experiment="aa"):
     status = read_json(folder / "boot_status.json")
@@ -103,10 +152,14 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
     else:
         complete=complete and not desc.get("hits") and not desc.get("misses")
     single=status.get("single_present",{})
-    if experiment=="single-pipeline" or (experiment=="single-present" and arm=="candidate"):
+    if experiment in ("single-pipeline","single-batch") or (experiment=="single-present" and arm=="candidate"):
         complete=complete and single.get("observed") is True and number(single.get("pending")) and number(single.get("counter")) and (single["pending"]+single["counter"])>0
     else:
         complete=complete and not single.get("observed")
+    batch=status.get("rsx_batch",{})
+    batch_diag=batch_diagnostics(batch)
+    if experiment=="single-batch":
+        complete=complete and valid_batch_profile(batch,batch_diag,1024 if arm=="candidate" else 512)
     metrics = {
         "host_fps_sample_median_100_120s": median([s.get("display") for s in samples]),
         "guest_fps_sample_median_100_120s": median([s.get("guest") for s in samples]),
@@ -126,6 +179,15 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
         "fence_wait_calls_per_second": (round(stage_metric("fence_wait", "calls") / elapsed, 4)
            if number(elapsed) and elapsed > 0 and stage_metric("fence_wait", "calls") is not None else None),
     }
+    if batch_diag:
+        for k in ("flushes","operations","submit_wait_ms","reported_draws","reported_submissions"):
+            metrics["batch_"+k]=batch_diag.get(k)
+        for k,v in batch_diag["high_water"].items():
+            metrics["batch_"+k]=v
+        for reason in ("op_limit","present","staging_full","draw_alloc_retry"):
+            row=next((r for r in batch_diag["reasons"] if r.get("reason")==reason),{})
+            metrics["batch_"+reason+"_count"]=row.get("count",0)
+            metrics["batch_"+reason+"_submit_us"]=row.get("submit_us",0)
     # Whole-boot sampled stages are diagnostic only. Retain the exact source
     # fields rather than treating overlapping estimates as independent costs.
     texture_stages={key:stages.get(key,{}) for key in ("texture_lookup","texture_full_hash","texture_sparse_hash","texture_decode_upload")}
@@ -133,7 +195,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
         for field in ("calls","mean_cpu_us","mean_wall_us"):
             metrics[key+"_"+field]=stage_metric(key,field)
     return {"arm": arm, "boot_id": folder.name, "complete": complete,
-            "texture_hash_diagnostics":texture_stages,
+            "texture_hash_diagnostics":texture_stages,"batch_diagnostics":batch_diag,
             "return_code": rc, "shutdown_reason": status.get("shutdown_reason"),
             "elapsed_seconds": elapsed, "fps_window_samples": len(samples),
             "display_observed": display_observed, "swapchain_observed": bool(status.get("swapchain")),
@@ -318,7 +380,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
         write_json(out / "autobench_report.json", summary)
     summary["experiment"] = "aa-repeatability" if experiment=="aa" else experiment+"-ab"
     summary["pairs_validated"]=[]
-    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
+    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B.","single-batch":"A/B: Single Present and synchronous color retirement in both arms; batch cap 512 in A and 1024 in B. Pipeline Memo off."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
     summary["benchmark_checkpoint"] = checkpoint
     summary["save_mode"] = "checkpoint" if checkpoint else "fresh"
     summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
