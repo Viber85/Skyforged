@@ -30,6 +30,7 @@ class StartupConfirm:
         self.menu_pending_mask = None
         self.menu_admitted = 0
         self.headless = False
+        self.startup_pending = False
 
     def start(self):
         self.worker = threading.Thread(target=self._loop, daemon=True)
@@ -61,17 +62,19 @@ class StartupConfirm:
                 match = re.search(r"PAD_FILE press (0x[0-9a-fA-F]+)", line)
                 if match and len(self.admissions) < 32:
                     self.admissions.append({"t": round(elapsed,2), "mask":match[1]})
+                    mask = int(match[1],16)
                     if self.boundary_s is not None:
                         offset = self.clock()-self.started-self.boundary_s
-                        mask = int(match[1],16)
                         button = next((k for k,v in virtual_pad.MASKS.items() if v == mask), None)
-                        if self.learn_menu and button and 0 <= offset <= 150 and len(self.menu_recorded) < 20:
+                        if self.learn_menu and button and not self.startup_pending and 0 <= offset <= 150 and len(self.menu_recorded) < 20:
                             self.menu_recorded.append({"offset_s": round(offset,2), "button":button})
                             print(f"AutoBench learned menu: {button} at +{offset:.1f}s", flush=True)
                         if self.menu_pending_mask == mask:
                             self.menu_admitted += 1
                             self.menu_pending_mask = None
                             self.menu_pending_s = None
+                    if mask == 0x4000:
+                        self.startup_pending = False
 
     def tick(self, elapsed):
         with self.lock:
@@ -98,6 +101,7 @@ class StartupConfirm:
                 self.state = "send_failed"
                 self.next_s = elapsed + 5.0
                 return
+            self.startup_pending = True
             self.attempts.append(round(elapsed,2))
             self.next_s = elapsed + 5.0
             self.state = "cross_queued"
