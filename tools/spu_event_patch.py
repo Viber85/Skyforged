@@ -261,6 +261,8 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         replacements[memo.GCM]=memo.transform_gcm(replacements.get(memo.GCM,(upstream/memo.GCM).read_text()))
         import rsx_single_present_patch as single
         replacements[memo.GCM]=single.transform_gcm(replacements[memo.GCM])
+        import rsx_gpu_timestamp_patch as gpu_time
+        replacements[gpu_time.SOURCE]=gpu_time.transform(replacements[gpu_time.SOURCE])
     root = port / "skyforged_event_overlay"
     for p, content in replacements.items():
         write_if_changed(root/p, content)
