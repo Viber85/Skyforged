@@ -1,5 +1,5 @@
 {
-  "version": "0.0.77",
+  "version": "0.0.78",
   "impact": "runtime",
-  "notes": "Fixed 1280x720 SDL benchmark output with swapchain validation; Bink FMV thread lifecycle and coarse WAD marker matching; shared post-FMV sample window; optional bounded one-worker vertex conversion A/B, A/A retained, Frames in Flight disabled. Pre-worker runtime backup. Requires incremental optimized O1 build; existing full boot input recording preserved. Experimental worker and game output not yet verified on target."
+  "notes": "Experimental exact-byte fragment shader analysis memo A/B (existing pipeline handles and dynamic constants unchanged). Guest flip and host queue-present cadence aligned to shared post-FMV benchmark window, including mean FPS, median frame interval and 1% low. A/A retained, vertex worker archived, Frames in Flight disabled. Pre-memo runtime backup; incremental optimized O1 build required. Existing recordings preserved. Performance and visual correctness require target validation."
 }
