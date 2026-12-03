@@ -1,5 +1,5 @@
 {
-  "version": "0.0.69",
+  "version": "0.0.70",
   "impact": "launcher",
-  "notes": "AutoBench Learn menu sequence: keep 0.0.68 startup confirmations, record admitted virtual controller commands after the startup boundary in a dedicated 300-second boot, save a local profile and replay it in both A/B arms relative to their observed boundary. Up to 20 commands within 150 seconds of anchor; reject missing replay admission. Physical controller recording and visual scene matching not implemented. No runtime rebuild."
+  "notes": "AutoBench Recover menu from previous tests: recover a bounded candidate sequence from local previous optimized boot timelines or matched FPS timestamps and physical/virtual input logs. Reject missing or ambiguous timing, preserve existing profile, report source and method. Reuse 0.0.69 replay. Visual verification required; no runtime rebuild or upload."
 }
