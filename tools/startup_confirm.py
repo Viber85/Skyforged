@@ -8,7 +8,7 @@ MAX_COMMANDS = 8192
 MAX_OFFSET = 300.0
 
 class StartupConfirm:
-    def __init__(self, path, clock=time.monotonic, menu_sequence=None, learn_menu=False):
+    def __init__(self, path, clock=time.monotonic, menu_sequence=None, learn_menu=False, full_boot=False):
         self.path = path
         self.clock = clock
         self.started = clock()
@@ -22,7 +22,11 @@ class StartupConfirm:
         self.deadline_s = 55.0
         self.state = "waiting_for_startup"
         self.worker = None
-        self.boundary_s = None
+        self.full_boot = full_boot
+        self.boundary_s = 0.0 if full_boot else None
+        if full_boot:
+            self.finished = True
+            self.state = "manual_full_boot"
         self.learn_menu = learn_menu
         self.menu_sequence = menu_sequence or []
         self.menu_recorded = []
@@ -87,7 +91,7 @@ class StartupConfirm:
 
     def tick(self, elapsed):
         with self.lock:
-            if self.boundary_s is not None and not self.headless:
+            if self.boundary_s is not None and not self.headless and self.display_ready:
                 self._menu_tick(elapsed)
             if self.finished:
                 return
@@ -162,7 +166,7 @@ class StartupConfirm:
                     "menu_expected": len(self.menu_sequence), "menu_admitted": self.menu_admitted,
                     "menu_failed": self.menu_failed or self.menu_pending_s is not None,
                     "recording_overflow": self.recording_overflow,
-                    "recording_schema": 2,
+                    "recording_schema": 3 if self.full_boot else 2,
                     "boundary_s": self.boundary_s,
                     "recorded_start_presses": sum(e["button"]=="start" for e in self.menu_recorded),
                     "replayed_start_presses": sum(e["button"]=="start" for e in self.menu_sent)}
