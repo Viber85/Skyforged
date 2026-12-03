@@ -99,6 +99,23 @@ class AutoBenchTests(unittest.TestCase):
             self.assertEqual(json.loads(meta.read_text())["ignored_shutdown_presses"],1)
             self.assertFalse(bench.restore_full_boot(run,None,profile,meta,"x11"))
 
+    def test_descriptor_experiment_requires_isolated_attempts(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder=Path(d)
+            self.fixture(folder,"candidate")
+            status=json.loads((folder/"boot_status.json").read_text())
+            status.update(diagnostics_mode="rsx-descriptor-memo-test",
+                descriptor_memo={"hits":0,"misses":12,"bypass":0})
+            (folder/"boot_status.json").write_text(json.dumps(status))
+            self.assertTrue(bench.collect(folder,180,"candidate",0,"descriptor-memo")["complete"])
+            status["descriptor_memo"]["misses"]=0
+            (folder/"boot_status.json").write_text(json.dumps(status))
+            self.assertFalse(bench.collect(folder,180,"candidate",0,"descriptor-memo")["complete"])
+            status["descriptor_memo"]["hits"]=5
+            status["pipeline_memo"]={"hits":1,"misses":1}
+            (folder/"boot_status.json").write_text(json.dumps(status))
+            self.assertFalse(bench.collect(folder,180,"candidate",0,"descriptor-memo")["complete"])
+
     def test_missing_display(self):
         with tempfile.TemporaryDirectory() as d:
             folder=Path(d)
