@@ -214,6 +214,8 @@ def transform(src):
         '    sky_gpu_complete(SKY_GPU_WINDOW,sky_gpu_rc);')
     src=once(src,'    pvkGetDeviceQueue(s_vk.device, s_vk.queue_family, 0, &s_vk.queue);',
         '    pvkGetDeviceQueue(s_vk.device, s_vk.queue_family, 0, &s_vk.queue);\n    sky_gpu_init();')
-    src=once(src,'        vk_device_idle();\n        vk_guest_shutdown();',
-        '        vk_device_idle();\n        sky_gpu_shutdown();\n        vk_guest_shutdown();')
+    # Color retirement already inserts sky_retire_drain between device idle
+    # and guest shutdown. Match the composed overlay, not the original SDK.
+    src=once(src,'        vk_device_idle();\n        sky_retire_drain();\n        vk_guest_shutdown();',
+        '        vk_device_idle();\n        sky_gpu_shutdown();\n        sky_retire_drain();\n        vk_guest_shutdown();')
     return src
