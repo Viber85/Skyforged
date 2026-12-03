@@ -1,5 +1,5 @@
 {
-  "version": "0.0.76",
-  "impact": "launcher",
-  "notes": "Fix full-session recording overflow after the 300-second deadline. Automatically recover verified schema-3 recordings from finalized local boot reports when starting A/A if the selected save mode has no recording yet. Require matching driver and checkpoint identity, exact input masks and matching admission times; preserve existing recordings. Retain FMV open hints with recording metadata. No renderer changes or rebuild needed."
+  "version": "0.0.77",
+  "impact": "runtime",
+  "notes": "Fixed 1280x720 SDL benchmark output with swapchain validation; Bink FMV thread lifecycle and coarse WAD marker matching; shared post-FMV sample window; optional bounded one-worker vertex conversion A/B, A/A retained, Frames in Flight disabled. Pre-worker runtime backup. Requires incremental optimized O1 build; existing full boot input recording preserved. Experimental worker and game output not yet verified on target."
 }
