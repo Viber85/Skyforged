@@ -1,5 +1,5 @@
 {
-  "version": "0.0.70",
+  "version": "0.0.71",
   "impact": "launcher",
-  "notes": "AutoBench Recover menu from previous tests: recover a bounded candidate sequence from local previous optimized boot timelines or matched FPS timestamps and physical/virtual input logs. Reject missing or ambiguous timing, preserve existing profile, report source and method. Reuse 0.0.69 replay. Visual verification required; no runtime rebuild or upload."
+  "notes": "Full AutoBench virtual command capture across 300 seconds; remove 20-command and 32-admission truncation, report Start counts, 20 ms polling. Attempt recovery of capped legacy learning profile from original local boot log, preserving backup and timing uncertainty. Require relearn when capped profile cannot be repaired. No runtime rebuild; scene equivalence unverified."
 }
