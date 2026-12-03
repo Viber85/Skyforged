@@ -1,4 +1,4 @@
-# AutoBench 0.0.68 (experimental)
+# AutoBench 0.0.69 (experimental)
 
 Update the launcher. Select the existing completed lift and decrypted EBOOT.
 If the optimized runtime was not already built with 0.0.64's vertex patch,
@@ -35,3 +35,7 @@ control GPU temperature, or guarantee equivalent scenes.
 Test fixtures are in tests/test_autobench.py. Target execution remains unverified.
 
 0.0.68 uses a separate timer to queue up to five Cross presses between seconds 28 and 55, five seconds apart when the pad file is empty and display readiness has been observed. It stops upon a ready SysCacheMount or successful DataCheckCreate2 callback, headless fallback or deadline. These markers and timing are heuristics, not screen recognition. Manual presses remain possible; avoid mixing them with the automated test. The report lists queued attempts and observed PAD_FILE admissions. No runtime rebuild required.
+
+## Learn menu sequence (0.0.69)
+
+Select the same lift and X11. Click Learn menu sequence (one boot). Startup confirmations behave as in 0.0.68. After the menu phase anchor (cache ready or GameData callback), use only the launcher Controllers virtual buttons to select the desired scene. Do not send further commands once the scene loads; let the 300-second boot finish. Up to 20 admitted virtual presses in the first 150 seconds after the anchor are saved locally to autobench_menu_sequence.json after a successful calibration. Re-learning replaces the profile only on success. Physical input is not recorded. Select 300 seconds before Run A/B; both arms replay the saved sequence relative to their own anchor, aborting comparison if an expected press is not admitted. Timing and admission do not prove the same scene is reached; validate visually. No runtime rebuild or automatic upload. The original boot settings and game workspace are unchanged.
