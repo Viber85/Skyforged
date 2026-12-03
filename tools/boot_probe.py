@@ -390,7 +390,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env["PS3RECOMP_USLEEP_SPIN_US"]="50" if low_latency else "0"
         print("Fast SPU discovery: discovery and policy trace enabled; allocator trace disabled; CPU sampling enabled." if fast_discovery else "Performance test: SPU discovery, policy and allocator trace disabled; CPU sampling enabled.",flush=True)
         print("Guest usleep yield threshold: "+env["PS3RECOMP_USLEEP_SPIN_US"]+" us",flush=True)
-    if auto_confirm and (mode != 'boot-assets' or pad_file is None):
+    if (auto_confirm or full_boot_input) and (mode != 'boot-assets' or pad_file is None):
         raise ValueError('Startup confirmation requires a timed asset boot with virtual pad')
     if pad_file is not None:
         pad_file = Path(pad_file).resolve(strict=True)
