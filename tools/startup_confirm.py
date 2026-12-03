@@ -1,8 +1,11 @@
-"""Bounded boot-only Cross attempts; no gameplay input replay or screen recognition."""
+"""Boot confirmation and full timed virtual input capture/replay."""
 import re
 import threading
 import time
 import virtual_pad
+
+MAX_COMMANDS = 8192
+MAX_OFFSET = 300.0
 
 class StartupConfirm:
     def __init__(self, path, clock=time.monotonic, menu_sequence=None, learn_menu=False):
@@ -31,13 +34,14 @@ class StartupConfirm:
         self.menu_admitted = 0
         self.headless = False
         self.startup_pending = False
+        self.recording_overflow = False
 
     def start(self):
         self.worker = threading.Thread(target=self._loop, daemon=True)
         self.worker.start()
 
     def _loop(self):
-        while not self.stop_event.wait(0.25):
+        while not self.stop_event.wait(0.02):
             self.tick(self.clock()-self.started)
 
     def observe_line(self, line, elapsed):
@@ -60,15 +64,20 @@ class StartupConfirm:
                     print("AutoBench startup: menu phase anchor observed", flush=True)
             if "[cellPad] PAD_FILE press " in line:
                 match = re.search(r"PAD_FILE press (0x[0-9a-fA-F]+)", line)
-                if match and len(self.admissions) < 32:
-                    self.admissions.append({"t": round(elapsed,2), "mask":match[1]})
+                if match:
+                    if len(self.admissions) < MAX_COMMANDS + 16:
+                        self.admissions.append({"t": round(elapsed,3), "mask":match[1]})
                     mask = int(match[1],16)
                     if self.boundary_s is not None:
                         offset = self.clock()-self.started-self.boundary_s
                         button = next((k for k,v in virtual_pad.MASKS.items() if v == mask), None)
-                        if self.learn_menu and button and not self.startup_pending and 0 <= offset <= 150 and len(self.menu_recorded) < 20:
-                            self.menu_recorded.append({"offset_s": round(offset,2), "button":button})
-                            print(f"AutoBench learned menu: {button} at +{offset:.1f}s", flush=True)
+                        if self.learn_menu and not self.startup_pending:
+                            if button and 0 <= offset <= MAX_OFFSET and len(self.menu_recorded) < MAX_COMMANDS:
+                                self.menu_recorded.append({"offset_s": round(offset,3), "button":button})
+                                if button == "start" or len(self.menu_recorded) % 25 == 0:
+                                    print(f"AutoBench recorded #{len(self.menu_recorded)}: {button} at +{offset:.3f}s", flush=True)
+                            else:
+                                self.recording_overflow = True
                         if self.menu_pending_mask == mask:
                             self.menu_admitted += 1
                             self.menu_pending_mask = None
@@ -135,7 +144,8 @@ class StartupConfirm:
         self.menu_pending_mask = virtual_pad.MASKS[event["button"]]
         self.menu_sent.append({"button":event["button"],"offset_s":round(elapsed-self.boundary_s,2)})
         self.menu_index += 1
-        print("AutoBench menu replay: "+event["button"], flush=True)
+        if event["button"] == "start" or self.menu_index % 25 == 0:
+            print(f"AutoBench replay #{self.menu_index}: {event['button']} at +{elapsed-self.boundary_s:.3f}s", flush=True)
 
     def close(self):
         self.stop_event.set()
@@ -150,4 +160,9 @@ class StartupConfirm:
                     "menu_anchor_observed": self.boundary_s is not None,
                     "menu_recorded": list(self.menu_recorded), "menu_sent": list(self.menu_sent),
                     "menu_expected": len(self.menu_sequence), "menu_admitted": self.menu_admitted,
-                    "menu_failed": self.menu_failed or self.menu_pending_s is not None}
+                    "menu_failed": self.menu_failed or self.menu_pending_s is not None,
+                    "recording_overflow": self.recording_overflow,
+                    "recording_schema": 2,
+                    "boundary_s": self.boundary_s,
+                    "recorded_start_presses": sum(e["button"]=="start" for e in self.menu_recorded),
+                    "replayed_start_presses": sum(e["button"]=="start" for e in self.menu_sent)}
