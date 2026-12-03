@@ -31,7 +31,9 @@ class SceneObserver:
         if "/content_neutral/levels/" in line and " -> fd " in line:
             m=LEVEL.search(line)
             if m:
-                name=m[1].lower()
+                # Individual area/global WAD reads are streaming and preloads,
+                # not reliable scene changes. Collapse to coarse level family.
+                name=re.sub(r"_(area\d+|global)\.wad$","",m[1].lower())
                 if not self.levels or self.levels[-1]["name"]!=name:
                     if len(self.levels)<LIMIT:
                         self.levels.append({"t":round(elapsed,3),"name":name})
