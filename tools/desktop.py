@@ -55,7 +55,7 @@ class Window(QMainWindow):
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
         self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("Frame timeline (100–120 s)","timeline-test"),("Frames in flight (experimental)","rsx-inflight-test"),("RSX performance profiler","rsx-profiler")],"quiet-stall")
         for label,action in (("Boot test with assets","boot-assets"),("Launch game","launch-game")): self.button(p,label,action)
-        p=self.pages["AutoBench"]; info=QLabel("Repeatability A/A: identical synchronous color-retirement profiles. Frames in Flight and Vertex Fast disabled. Use 300 s, record all virtual Controller inputs manually from startup, including initial Cross and cutscene skips. A/B enables the experimental vertex worker only in B. Both require the new O1 runtime, fixed 1280x720, and matching FMV/level markers. Gameplay is not visually verified. Results stay local."); info.setWordWrap(True); p.addWidget(info)
+        p=self.pages["AutoBench"]; info=QLabel("Repeatability A/A: identical synchronous color-retirement profiles. Frames in Flight and Vertex Fast disabled. Use 300 s, record all virtual Controller inputs manually from startup, including initial Cross and cutscene skips. A/B enables exact-byte shader analysis memo only in B. Both require the new O1 runtime, fixed 1280x720, and matching FMV/level markers. Gameplay is not visually verified. Results stay local."); info.setWordWrap(True); p.addWidget(info)
         self.checkpoint_status=QLabel("No checkpoint pinned"); self.checkpoint_status.setWordWrap(True); p.addWidget(self.checkpoint_status)
         self.combo(p,"checkpoint_boot","Checkpoint source (finished boot)",[],"")
         self.pin_button=self.button(p,"Create benchmark checkpoint","checkpoint-pin")
@@ -63,7 +63,7 @@ class Window(QMainWindow):
         self.button(p,"Record full session (300 s)","autobench-learn")
         self.button(p,"Run A/A (2 boots)","autobench")
         self.button(p,"Run repeated A/A (6 boots)","autobench-repeat")
-        self.button(p,"Run vertex worker A/B (2 boots)","autobench-vertex-worker")
+        self.button(p,"Run pipeline memo A/B (2 boots)","autobench-pipeline-memo")
         self.button(p,"Open results","open")
         p=self.pages["Controllers"]; self.button(p,"Detect & test controller","controller-test"); self.button(p,"Test vibration","controller-rumble"); self.button(p,"Test controller in game (300 s)","rsx-batch-test"); self.padinfo=QLabel(); p.addWidget(self.padinfo); grid=QGridLayout(); p.addLayout(grid); self.pads=[]
         for i,k in enumerate(("up","down","left","right","cross","circle","square","triangle","start","select","l1","r1","l2","r2","l3","r3")):
@@ -76,6 +76,7 @@ class Window(QMainWindow):
         self.button(p,"Run fast SPU discovery (300 s)","fast-spu-discovery"); self.button(p,"Run discovery test (300 s)","discovery-test")
         self.button(p,"Run DMA source capture (300 s)","dma-source")
         p.addWidget(QLabel("Archived renderer experiments"))
+        self.button(p,"Vertex worker A/B (experimental, slower)","autobench-vertex-worker")
         self.button(p,"Run vertex preparation test (300 s)","rsx-vertex-test"); self.button(p,"Run color attachment retirement test (300 s)","rsx-color-retire-test"); self.button(p,"Run performance test (300 s)","performance-test"); self.button(p,"Run low latency test (300 s)","low-latency-test"); self.button(p,"Run batch 512 + flush profile (300 s)","rsx-batch-test"); self.button(p,"Run batch 1024 + flush profile (300 s)","rsx-batch-1024-test"); self.button(p,"Run snapshot batching test (300 s)","rsx-snapshot-batch-test"); self.button(p,"Run color target batching test (300 s)","rsx-color-init-test"); self.button(p,"Run deferred texture release test (300 s)","rsx-texture-retire-test"); self.button(p,"Run RSX direct present test (300 s)","rsx-direct-test"); self.button(p,"Run RSX present thread test (300 s)","rsx-present-thread-test")
         self.discovery_rows=QPlainTextEdit(); self.discovery_rows.setReadOnly(True); p.addWidget(self.discovery_rows)
         p=self.pages["Diagnostics"]; self.button(p,"Run frames in flight test (300 s)","rsx-inflight-test"); self.button(p,"Run RSX performance profiler (300 s)","rsx-profiler"); self.button(p,"Run frame timeline test (300 s)","timeline-test"); self.button(p,"Export diagnostics","export"); self.button(p,"Test SDL window","graphics-sdl"); self.button(p,"Test Vulkan output","graphics-vulkan"); self.button(p,"Open results","open"); self.detail=QPlainTextEdit(); self.detail.setReadOnly(True); p.addWidget(self.detail)
