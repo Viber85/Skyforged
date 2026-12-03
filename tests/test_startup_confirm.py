@@ -67,3 +67,32 @@ class StartupConfirmTests(unittest.TestCase):
             pad.write_text("")
             replay.observe_line("[cellPad] PAD_FILE press 0x4000",80)
             self.assertEqual(replay.report()["menu_admitted"],2)
+
+    def test_long_capture_and_acknowledgements(self):
+        with tempfile.TemporaryDirectory() as d:
+            pad=Path(d)/"pad.txt"
+            pad.touch()
+            now=[0.0]
+            learn=StartupConfirm(pad,clock=lambda:now[0],learn_menu=True)
+            now[0]=36
+            learn.observe_line("DataCheckCreate2: funcStat returned result=0",36)
+            for i in range(60):
+                now[0]=40+i*3.5
+                learn.observe_line("[cellPad] PAD_FILE press 0x0008",now[0])
+            sequence=learn.report()["menu_recorded"]
+            self.assertEqual(len(sequence),60)
+            self.assertGreater(sequence[-1]["offset_s"],150)
+            self.assertEqual(learn.report()["recorded_start_presses"],60)
+            now[0]=400
+            replay=StartupConfirm(pad,clock=lambda:now[0],menu_sequence=sequence)
+            now[0]=436
+            replay.observe_line("DataCheckCreate2: funcStat returned result=0",36)
+            for event in sequence:
+                elapsed=36+event["offset_s"]
+                replay.tick(elapsed)
+                self.assertEqual(pad.read_text(),"0x0008 12\n")
+                pad.write_text("")
+                replay.observe_line("[cellPad] PAD_FILE press 0x0008",elapsed)
+            self.assertEqual(replay.report()["menu_admitted"],60)
+            self.assertEqual(replay.report()["replayed_start_presses"],60)
+            self.assertFalse(replay.report()["menu_failed"])
