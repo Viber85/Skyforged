@@ -39,6 +39,7 @@ class StartupConfirm:
         self.headless = False
         self.startup_pending = False
         self.recording_overflow = False
+        self.ignored_shutdown_presses = 0
 
     def start(self):
         self.worker = threading.Thread(target=self._loop, daemon=True)
@@ -76,7 +77,9 @@ class StartupConfirm:
                         offset = self.clock()-self.started-self.boundary_s
                         button = next((k for k,v in virtual_pad.MASKS.items() if v == mask), None)
                         if self.learn_menu and not self.startup_pending:
-                            if button and 0 <= offset <= MAX_OFFSET and len(self.menu_recorded) < MAX_COMMANDS:
+                            if self.full_boot and offset > MAX_OFFSET:
+                                self.ignored_shutdown_presses += 1
+                            elif button and 0 <= offset <= MAX_OFFSET and len(self.menu_recorded) < MAX_COMMANDS:
                                 self.menu_recorded.append({"offset_s": round(offset,3), "button":button})
                                 if button == "start" or len(self.menu_recorded) % 25 == 0:
                                     print(f"AutoBench recorded #{len(self.menu_recorded)}: {button} at +{offset:.3f}s", flush=True)
@@ -166,6 +169,7 @@ class StartupConfirm:
                     "menu_expected": len(self.menu_sequence), "menu_admitted": self.menu_admitted,
                     "menu_failed": self.menu_failed or self.menu_pending_s is not None,
                     "recording_overflow": self.recording_overflow,
+                    "ignored_shutdown_presses": self.ignored_shutdown_presses,
                     "recording_schema": 3 if self.full_boot else 2,
                     "boundary_s": self.boundary_s,
                     "recorded_start_presses": sum(e["button"]=="start" for e in self.menu_recorded),
