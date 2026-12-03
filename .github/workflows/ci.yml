@@ -22,3 +22,25 @@ jobs:
           sudo apt-get install -y libsdl2-dev libvulkan-dev pkg-config
           c++ -std=c++17 -O0 tools/graphics_probe.cpp -o build/graphics_probe $(pkg-config --cflags --libs sdl2 vulkan)
           python -m compileall -q tools
+
+      - name: Checkout pinned renderer for overlay verification
+        uses: actions/checkout@v4
+        with:
+          repository: sp00nznet/ps3recomp
+          ref: e85647a33ce5f9391788f0e3f52ab395a7fe6a89
+          path: local/ps3recomp
+          persist-credentials: false
+      - name: Validate inflight overlay and compile patched Vulkan translation unit
+        run: |
+          python -m unittest discover -s tests -p test_rsx_inflight_patch.py
+          python -m unittest discover -s tests -p test_autobench.py
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          import rsx_flush_patch as flush
+          import rsx_perf_profile as perf
+          import rsx_inflight_patch as flight
+          source=Path("local/ps3recomp")/flight.SOURCE
+          patched=flight.transform(perf.transform(flight.SOURCE,flush.transform(source.read_text())))
+          source.with_name("sky_inflight_ci.c").write_text(patched)
+          PY
+          cc -std=gnu17 -fsyntax-only -DPS3RECOMP_RSX_VULKAN -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video $(pkg-config --cflags sdl2 vulkan) local/ps3recomp/libs/video/sky_inflight_ci.c
