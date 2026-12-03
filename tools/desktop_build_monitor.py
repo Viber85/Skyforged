@@ -37,6 +37,7 @@ class BuildPanel(QWidget):
         self.table.setMinimumHeight(90); self.table.setMaximumHeight(190)
         layout.addWidget(self.table)
         self.phases=QLabel(); self.phases.setWordWrap(True); layout.addWidget(self.phases)
+        self._rows = None
         self.hide()
     def make_metric(self,grid,row,col,name):
         box=QVBoxLayout(); title=QLabel(name); title.setStyleSheet("color:#a5afbd")
@@ -51,7 +52,7 @@ class BuildPanel(QWidget):
         m=state.get("build_live") or {}
         busy=state.get("busy",False)
         self.elapsed.setText(duration(m.get("elapsed",state.get("elapsed",0))))
-        stage="Linking executable" if m.get("linking") else m.get("stage","Preparing build monitor")
+        stage="Linking executable" if busy and m.get("linking") else m.get("stage","Preparing build monitor")
         if not busy:stage=str(state.get("result","Finished"))+" · "+stage
         self.stage.setText(stage+" · "+duration(m.get("stage_seconds",0)))
         cpu=m.get("cpu_percent")
@@ -70,11 +71,23 @@ class BuildPanel(QWidget):
         self.count.setText(f"{m.get('completed',0)} successful compile commands · {m.get('failed',0)} failed\nTotal remaining unknown")
         cache=("ccache enabled" if m.get("ccache") else "ccache not active") if m else "Waiting for telemetry"
         self.queue.setText(f"{m.get('queued',0) if busy else 0} queued (RAM / worker admission) · {cache}")
-        self.table.setRowCount(len(active))
-        for i,x in enumerate(active):
+        rows=[]
+        for x in active:
             source=str(x.get("source","")); name="/".join(Path(source).parts[-2:])
             kind="Link" if x.get("mode")=="link" else "PPU / large TU" if x.get("heavy") else "Compile"
             vals=("Native executable" if kind=="Link" else name,kind,duration(x.get("seconds")))
-            for j,value in enumerate(vals):
-                cell=QTableWidgetItem(value); cell.setToolTip(source if j==0 else value); self.table.setItem(i,j,cell)
+            rows.append((source,vals))
+        if rows!=self._rows:
+            self.table.setUpdatesEnabled(False)
+            try:
+                self.table.setRowCount(len(rows))
+                for i,(source,vals) in enumerate(rows):
+                    for j,value in enumerate(vals):
+                        cell=self.table.item(i,j)
+                        if cell is None:
+                            cell=QTableWidgetItem(); self.table.setItem(i,j,cell)
+                        cell.setText(value); cell.setToolTip(source if j==0 else value)
+                self._rows=rows
+            finally:
+                self.table.setUpdatesEnabled(True)
         self.phases.setText("  ·  ".join(str(p.get("name",""))+" "+duration(p.get("seconds")) for p in m.get("phases",[])))
