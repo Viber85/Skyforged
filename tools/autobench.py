@@ -14,11 +14,12 @@ import uuid
 import zipfile
 import virtual_pad
 import benchmark_checkpoint
-import rsx_inflight_patch
+import re
+import signal
 from startup_confirm import MAX_COMMANDS, MAX_OFFSET
 
 TOOLS = Path(__file__).resolve().parent
-MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-inflight-test"}
+MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-color-retire-test"}
 WINDOW = (100, 120)
 
 def read_json(path):
@@ -58,9 +59,6 @@ def collect(folder, seconds, arm, rc):
     elapsed = status.get("elapsed_seconds")
     vertex = profile.get("vertex_fast")
     flight = status.get("rsx_inflight", {})
-    observed = (flight.get("enabled") is True and flight.get("final") is True and
-                number(flight.get("submitted")) and flight["submitted"] > 0 and
-                flight.get("waits") == flight["submitted"] and flight.get("pending") == 0)
     display_observed = any(number(s.get("display")) and s["display"] > 0 for s in fps.get("samples", []))
     complete = (display_observed and bool(status.get("swapchain")) and rc == 0 and status.get("shutdown_reason") == "time_limit"
                 and status.get("timed_out") is True and not status.get("forced_kill")
@@ -68,7 +66,7 @@ def collect(folder, seconds, arm, rc):
                 and number(elapsed) and elapsed >= seconds
                 and "Guest PPU entry running" in status.get("milestones", [])
                 and profile.get("status") == "observed"
-                and vertex is None and (observed if arm == "candidate" else not flight.get("enabled") and not flight.get("submitted")) )
+                and vertex is None and not flight.get("enabled") and not flight.get("submitted") )
     metrics = {
         "host_fps_sample_median_100_120s": median([s.get("display") for s in samples]),
         "guest_fps_sample_median_100_120s": median([s.get("guest") for s in samples]),
@@ -92,7 +90,35 @@ def collect(folder, seconds, arm, rc):
             "trace_status": timeline.get("status"), "trace_dropped": timeline.get("dropped"),
             "vertex_fast": vertex, "inflight": flight, "metrics": metrics,
             "benchmark_checkpoint": status.get("benchmark_checkpoint"),
+            "fmv_open_events": fmv_events(folder),
             "scene_verified": False}
+
+def fmv_events(folder):
+    # File opens are hints, NOT cutscene start/end or gameplay proof.
+    events=[]
+    try:
+        with (folder/"boot.log").open(errors="replace") as f:
+            for line in f:
+                if "[sys_fs] open OK:" in line:
+                    m=re.search(r"([^/\\\\\s]+\.bik)\s*$",line,re.I)
+                    if m and len(events)<256:
+                        events.append(m.group(1))
+    except OSError:
+        pass
+    return events
+
+DIAGNOSTIC_FILES=("boot.log","boot_status.json","session_status.json","boot_tail.txt",
+    "boot_timeline.json","fps_samples.json","frame_timeline_report.json",
+    "rsx_performance_report.json","crash_report.json","crash_backtrace.txt")
+
+def archive_boot(out,folder):
+    dest=out/(folder.name+".zip")
+    with zipfile.ZipFile(dest,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        for name in DIAGNOSTIC_FILES:
+            p=folder/name
+            if p.is_file() and not p.is_symlink() and p.stat().st_size<=20*1024*1024:
+                z.write(p,folder.name+"/"+name)
+    return dest.name
 
 def comparison(rows):
     results = {}
@@ -123,54 +149,45 @@ def valid_sequence(sequence):
         last = t
     return sequence
 
-def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
+def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_checkpoint=False):
     run = run.resolve(strict=True)
     elf = Path(elf).expanduser().resolve(strict=True)
     pad_file = Path(pad_file).resolve(strict=True)
     if not pad_file.is_file():
         raise ValueError("Invalid virtual pad file")
     runtime = read_json(run / "optimized_runtime_status.json")
-    if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_inflight_profile") != rsx_inflight_patch.PROFILE:
-        raise ValueError("Build optimized runtime from 0.0.72 or later before AutoBench")
-    checkpoint = benchmark_checkpoint.current(run)
+    if not runtime.get("linked") or runtime.get("runtime_patch", {}).get("rsx_flush_profile") != "vk-flush-reasons-v5-color-retire":
+        raise ValueError("Build optimized runtime with color retirement support before AutoBench")
+    checkpoint = None if no_checkpoint else benchmark_checkpoint.current(run)
     checkpoint_id = checkpoint["id"] if checkpoint else None
-    # Keep legacy recordings untouched; a pinned save has its own input sequence.
-    profile_path = run / "autobench_menu_sequence.json" if not checkpoint else run/"benchmark_checkpoint"/checkpoint_id/"menu_sequence.json"
+    # Schema 3 captures the entire boot, separate from legacy anchor-relative recordings.
+    profile_path = run/"autobench_full_boot_sequence.json" if not checkpoint else run/"benchmark_checkpoint"/checkpoint_id/"full_boot_sequence.json"
+    metadata_path = profile_path.with_name(profile_path.stem+"_meta.json")
     sequence = None
-    metadata_path = run / "autobench_menu_sequence_meta.json" if not checkpoint else profile_path.with_name("menu_sequence_meta.json")
-    if checkpoint and not learn_menu and not profile_path.is_file():
-        raise ValueError("Record full session once with the pinned checkpoint before running A/B")
-    if not learn_menu and profile_path.is_file():
-        sequence = valid_sequence(read_json(profile_path))
-        metadata = read_json(metadata_path) if metadata_path.is_file() else {}
-        if not checkpoint and len(sequence) <= 20 and metadata.get("schema") != 2:
-            # Old profiles silently stopped at twenty commands. Recover only
-            # from the matching original learning boot, never an A/B replay.
-            from autobench_history import recover_learning
-            restored = recover_learning(run, sequence)
-            if restored is not None:
-                write_json(run/"autobench_menu_sequence_legacy.json",sequence)
-                sequence = valid_sequence(restored["sequence"])
-                write_json(profile_path,sequence)
-                write_json(run/"autobench_recovery.json",restored)
-                write_json(metadata_path,{"schema":2,"source":"historical_recovery","boot_id":restored["boot_id"]})
-                print(f"AutoBench: restored {len(sequence)} commands from original learning log.",flush=True)
-            elif len(sequence) == 20:
-                raise ValueError("Legacy recording reached its 20-command cap. Run Learn menu sequence again for full capture.")
-    if sequence and seconds < 300:
-        raise ValueError("Recorded menu sequence requires a 300-second boot")
+    if not learn_menu:
+        if not profile_path.is_file() or not metadata_path.is_file():
+            raise ValueError("Record full session once in this save mode before A/A")
+        metadata=read_json(metadata_path)
+        if metadata.get("schema")!=3 or metadata.get("checkpoint_id")!=checkpoint_id:
+            raise ValueError("Recording does not match the selected save mode")
+        sequence=valid_sequence(read_json(profile_path))
+        if seconds<300:
+            raise ValueError("Full session replay requires 300 seconds")
     out = run / ("autobench-" + time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6])
     out.mkdir(mode=0o700)
     summary = {"schema": 1, "state": "running", "seconds_per_run": seconds, "pairs": pairs,
                "driver": driver, "engine": "dispatch", "runtime": "optimized",
-               "note": "Same binary A/B, control=color retirement, candidate=two-bank capacity-driven inflight (vertex fast off in both). Shared asset workspace and caches; pinned save copies isolated when configured; bounded experimental startup Cross attempts; full timed virtual input replay; scene verification absent. FPS samples are not per-frame measurements. No automatic winner.",
+               "note": "A/A repeatability only: identical synchronous color-retirement profiles; frames in flight and vertex fast disabled. Shared asset workspace and caches; save copies isolated when pinned. Full boot input capture/replay, no automatic Cross. FMV file opens are hints only; no scene verification or performance winner.",
                "runs": [], "comparison": {}}
     def save():
         summary["comparison"] = comparison(summary["runs"])
         write_json(out / "autobench_report.json", summary)
+    summary["experiment"] = "aa-repeatability"
     summary["benchmark_checkpoint"] = checkpoint
+    summary["save_mode"] = "checkpoint" if checkpoint else "fresh"
     summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
     save()
+    before = None
     # Alternate order to reduce systematic warm-up bias.
     try:
         for i in range(pairs):
@@ -183,7 +200,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
                 cmd = [sys.executable, str(TOOLS / "boot_probe.py"), "boot-assets", str(run),
                        "--elf", str(elf), "--seconds", str(seconds), "--driver", driver,
                        "--engine", "dispatch", "--variant", "optimized", "--real-admission",
-                       "--pad-file", str(pad_file), "--auto-confirm-startup", MODES[arm]]
+                       "--pad-file", str(pad_file), "--full-boot-input", MODES[arm]]
                 if checkpoint_id:
                     cmd.extend(["--benchmark-checkpoint",checkpoint_id])
                 if learn_menu:
@@ -206,17 +223,20 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
                     if proof.get("id")!=checkpoint_id or proof.get("isolated") is not True or proof.get("initial_hash_verified") is not True:
                         row["complete"]=False
                         row["error"]="Checkpoint identity or isolation not verified"
+                if len(new)==1:
+                    row["diagnostics_zip"]=archive_boot(out,new[0])
+                before=None
                 menu = row.get("startup_confirm") or {}
                 if sequence and (menu.get("menu_failed") or menu.get("menu_admitted") != len(sequence)):
                     row["complete"] = False
                     row["error"] = "Recorded menu sequence was not fully admitted"
                 if learn_menu and row.get("complete"):
                     try:
-                        if menu.get("recording_overflow"):
+                        if menu.get("recording_schema")!=3 or menu.get("recording_overflow"):
                             raise ValueError("Input capture incomplete: unsupported command or recording safety limit")
                         learned = valid_sequence(menu.get("menu_recorded"))
                         write_json(profile_path, learned)
-                        write_json(metadata_path,{"schema":2,"source":"full_learning","boot_id":row["boot_id"]})
+                        write_json(metadata_path,{"schema":3,"source":"full_boot_learning","boot_id":row["boot_id"],"checkpoint_id":checkpoint_id})
                         print(f"AutoBench: saved {len(learned)} commands, including {sum(e['button']=='start' for e in learned)} Start presses.", flush=True)
                     except (ValueError, OSError) as exc:
                         row["complete"] = False
@@ -232,7 +252,12 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False):
         save()
         return out, True
     finally:
-        # Only the aggregate JSON is bundled, never raw logs, game files or generated code.
+        # Preserve a partial boot even if the launcher cancels the group.
+        if before is not None:
+            for folder in run.glob("boot-*"):
+                if folder.is_dir() and folder.name not in before:
+                    archive_boot(out,folder)
+        # Aggregate report stays separate from allowlisted diagnostic logs.
         if summary["state"] == "running":
             summary["state"] = "incomplete"
             save()
@@ -249,15 +274,21 @@ def main():
     p.add_argument("--driver", choices=("x11","wayland","auto"), default="x11")
     p.add_argument("--pad-file", type=Path)
     p.add_argument("--learn-menu", action="store_true")
+    p.add_argument("--no-checkpoint", action="store_true")
     a = p.parse_args()
+    def interrupted(signum, frame):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM,interrupted)
     try:
         if a.pad_file is not None:
-            _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, a.pad_file, a.learn_menu)
+            _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, a.pad_file, a.learn_menu, a.no_checkpoint)
         else:
             with tempfile.TemporaryDirectory(prefix="sky-pad-") as directory:
                 pad = Path(directory) / "pad.txt"
                 pad.touch(mode=0o600)
-                _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, pad, a.learn_menu)
+                _, ok = run_suite(a.run, a.elf, 300 if a.learn_menu else a.seconds, 1 if a.learn_menu else a.pairs, a.driver, pad, a.learn_menu, a.no_checkpoint)
+    except KeyboardInterrupt:
+        p.exit(130,"AutoBench cancelled\n")
     except (OSError, ValueError, RuntimeError) as e:
         p.exit(1, f"AutoBench: {e}\n")
     if not ok:
