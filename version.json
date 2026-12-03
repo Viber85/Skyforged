@@ -1,5 +1,5 @@
 {
-  "version": "0.0.74",
+  "version": "0.0.75",
   "impact": "launcher",
-  "notes": "Benchmark Checkpoint Manager: pin a completed boot's Heavenly Sword save, verify SHA-256 manifest and create an independent save copy per AutoBench boot via PS3_GAMEDATA_ROOT. Separate recordings for each checkpoint; preserve original saves and legacy recording. Cutscene and scene detection not implemented. No new runtime build required if 0.0.72 is already built."
+  "notes": "AutoBench stabilization: synchronous color-retirement A/A only, experimental Frames in Flight excluded. Manual full-boot input capture (including initial Cross), explicit fresh or pinned save mode, separate schema-3 recordings, per-boot diagnostic ZIPs and FMV file-open hints. Existing saves and old recordings preserved. No new runtime build required after 0.0.72. No confirmed cutscene end detection or new renderer optimization."
 }
