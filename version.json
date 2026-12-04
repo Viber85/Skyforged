@@ -1,5 +1,5 @@
 {
-  "version": "0.0.90",
+  "version": "0.0.91",
   "impact": "runtime",
-  "notes": "Opt-in exact AVX2 SNORM16 x2/x4 conversion for ordinary stable vertex attributes. Both benchmark arms use Single Present batch 512 and adaptive FMV replay; only B enables SIMD. Preserve scalar tails, unsupported formats and pre-SNORM build. No Vulkan changes. Incremental optimized O1 build required."
+  "notes": "Opt-in AVX2 packed CMP32 x1 and UINT8/UNORM8 x4 stable-range conversion, exact scalar normalization, bounded reads, scalar tails. Packed SIMD A/B enables SNORM16 in both arms and packed/byte SIMD only in B. Preserve previous runtime. No Vulkan changes. Incremental optimized O1 build required."
 }

@@ -65,6 +65,7 @@ class Window(QMainWindow):
         self.button(p,"Run repeated A/A (6 boots)","autobench-repeat")
         self.button(p,"Run single present A/B (2 boots)","autobench-single-present")
         self.button(p,"Confirm single present A/B (6 boots)","autobench-single-repeat")
+        self.button(p,"Run Packed SIMD A/B (2 boots)","autobench-packed-simd")
         self.button(p,"Run SNORM SIMD A/B (2 boots)","autobench-snorm-simd")
         self.button(p,"Run vertex stage profiling (2 boots)","autobench-vertex-stage")
         self.button(p,"Run GPU timestamp profiling (2 boots)","autobench-gpu-timestamp")

@@ -154,3 +154,18 @@ jobs:
             $compiler -std=gnu17 -O1 -ffunction-sections -fdata-sections -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video tests/snorm_simd_ci.c -Wl,--gc-sections -o build/snorm_simd_ci
             build/snorm_simd_ci
           done
+
+      - name: Validate packed and byte AVX2 conversion
+        run: |
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          import rsx_packed_simd_patch as simd
+          src=Path("local/ps3recomp")/simd.SOURCE
+          src.write_text(simd.transform(src.read_text()))
+          PY
+          for compiler in cc clang; do
+            $compiler -std=gnu17 -O1 -ffunction-sections -fdata-sections -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video tests/packed_simd_ci.c -Wl,--gc-sections -o build/packed_simd_ci
+            build/packed_simd_ci
+            $compiler -std=gnu17 -O1 -ffunction-sections -fdata-sections -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video tests/snorm_simd_ci.c -Wl,--gc-sections -o build/snorm_simd_ci
+            build/snorm_simd_ci
+          done

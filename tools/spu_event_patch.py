@@ -261,6 +261,8 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         replacements[vertex_stage.SOURCE]=vertex_stage.transform(replacements[vertex_stage.SOURCE])
         import rsx_snorm_simd_patch as snorm
         replacements[snorm.SOURCE]=snorm.transform((upstream/snorm.SOURCE).read_text())
+        import rsx_packed_simd_patch as packed
+        replacements[packed.SOURCE]=packed.transform(replacements[packed.SOURCE])
         replacements[memo.VULKAN]=desc.transform_vulkan(memo.transform_vulkan(replacements[memo.VULKAN]))
         replacements[memo.GCM]=memo.transform_gcm(replacements.get(memo.GCM,(upstream/memo.GCM).read_text()))
         import rsx_single_present_patch as single
