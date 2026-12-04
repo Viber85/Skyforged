@@ -79,6 +79,30 @@ def fetch_next():
         checkout.rename(NEXT)
 
 
+def cmake_git_wrapper(port):
+    executable,_=host_git_environment()
+    import shlex
+    wrapper=port/"next-host-git"
+    wrapper.write_text("#!/bin/sh\n"
+        "unset GIT_EXEC_PATH LD_LIBRARY_PATH LD_PRELOAD GIT_TEMPLATE_DIR\n"
+        "export PATH=/usr/bin:/bin:/usr/sbin:/sbin GIT_TERMINAL_PROMPT=0\n"
+        "exec "+shlex.quote(executable)+" -c http.version=HTTP/1.1 \"$@\"\n")
+    wrapper.chmod(0o755)
+    return wrapper
+
+def run_logged(args,log):
+    # Keep complete output on disk while forwarding it to the UI.
+    with log.open("w",encoding="utf-8") as out:
+        proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                              text=True,errors="replace",bufsize=1)
+        for line in proc.stdout:
+            out.write(line)
+            out.flush()
+            print(line,end="",flush=True)
+        rc=proc.wait()
+    if rc:
+        raise RuntimeError(f"CMake failed ({rc}); full log: {log}")
+
 def build(run,jobs):
     run=completed_run(run)
     report_path=run/"next_runtime_status.json"
@@ -119,7 +143,9 @@ def build(run,jobs):
                 raise ValueError("Unexpected symlink in Next source tree")
             shutil.copytree(source,dest,dirs_exist_ok=True)
         progress(1,4,"Configure Next Vulkan HAL")
+        wrapper=cmake_git_wrapper(port)
         args=[cmake,"-S",str(port),"-B",str(build_dir),
+              "-DGIT_EXECUTABLE="+str(wrapper),
               "-DCMAKE_C_COMPILER="+cc,"-DCMAKE_CXX_COMPILER="+cxx,
               "-DPS3RECOMP_DIR="+str(NEXT),"-DRECOMP_DIR="+str(port/"generated"),
               "-DSPU_DIR="+str(port/"spu"),"-DPORT_ENABLE_SPU=ON",
@@ -127,12 +153,12 @@ def build(run,jobs):
               "-DPS3RECOMP_RSX_HAL_SPV=ON","-DPS3RECOMP_BUILD_TESTS=OFF",
               "-DCMAKE_BUILD_TYPE=Debug","-DCMAKE_C_FLAGS_DEBUG=-O1 -g0",
               "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -g0"]
-        subprocess.run(args,check=True)
+        run_logged(args,run/"next_configure.log")
         report["configured"]=True
         progress(2,4,"Compile Next SDK")
-        subprocess.run([cmake,"--build",str(build_dir),"--parallel",str(choose(jobs)["runtime_jobs"]),"--target","ps3recomp_runtime"],check=True)
+        run_logged([cmake,"--build",str(build_dir),"--parallel",str(choose(jobs)["runtime_jobs"]),"--target","ps3recomp_runtime"],run/"next_sdk_build.log")
         progress(3,4,"Check PPU/SPU compatibility and link Next")
-        subprocess.run([cmake,"--build",str(build_dir),"--parallel",str(choose(jobs)["ppu_jobs"]),"--target","MyGameRecomp"],check=True)
+        run_logged([cmake,"--build",str(build_dir),"--parallel",str(choose(jobs)["ppu_jobs"]),"--target","MyGameRecomp"],run/"next_game_build.log")
         report["linked"]=(build_dir/"MyGameRecomp").is_file()
         if not report["linked"]:
             raise RuntimeError("Next executable missing")
