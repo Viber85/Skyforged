@@ -1,5 +1,5 @@
 {
-  "version": "0.0.86",
+  "version": "0.0.87",
   "impact": "runtime",
-  "notes": "Black-screen regression recovery: remove render-pass group GPU timestamp queries and Vulkan call macros introduced in 0.0.85. CPU-only guarded render-pass counters; Single Present batch 512 in both diagnostic arms, GPU queries off. Separate 0.0.84 GPU timestamp profiler remains available. Preserve pre-render-pass rollback binary and input recordings. Composed Vulkan syntax checks and regression tests pass. Build optimized O1 incrementally and verify image with Real SPURS before running render pass counters A/B. Target visual recovery not yet confirmed."
+  "notes": "Full rollback of 0.0.85/86 render-pass instrumentation to the exact renderer source composition of known-working 0.0.84. Remove render-pass test, extra hooks, query changes and associated tests/UI. Preserve pre-render-pass 0.0.84 backup and input recordings; do not archive regressed runtime as fallback. Use backup immediately or incrementally rebuild. No new renderer experiments until black-screen diagnostics are available."
 }

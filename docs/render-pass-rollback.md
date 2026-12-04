@@ -1,0 +1,3 @@
+## 0.0.87 rollback
+
+Both render-pass instrumentation variants (0.0.85/0.0.86) produced a black screen on the target. The pre-render-pass binary (0.0.84) was reported working. This commit restores the 0.0.84 source tree, except version metadata, backup preservation and this note. No render-pass experiment is active or offered. Existing GPU timestamp profiling remains. Root cause is not confirmed. Preserve and export the failing boot diagnostics before another boot overwrites the latest ZIP. Use Previous build (pre-render-pass) for immediate recovery. Rebuild only if needed to restore the current optimized runtime; verify Real SPURS boot first.
