@@ -407,6 +407,8 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
         summary["secondary_metrics"]=["guest_post_fmv_one_percent_low_fps","guest_post_fmv_median_ms","engine_first_serial_post_fmv_mean_fps","engine_host_repeat_candidates_post_fmv_count"]
         write_json(out / "autobench_report.json", summary)
     summary["experiment"] = "aa-repeatability" if experiment=="aa" else experiment+"-ab"
+    summary["fmv_skip_policy"]="confirmed-bink-start-v1"
+    summary["note"]+=" During replay, both arms may receive extra Start presses while both Bink threads are observed active. Extra admissions are separate from recorded commands; total input streams may differ. No in-engine scene detection."
     summary["pairs_validated"]=[]
     summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B.","single-batch":"A/B: Single Present and synchronous color retirement in both arms; batch cap 512 in A and 1024 in B. Pipeline Memo off.","gpu-timestamp":"Diagnostic A/B: Single Present batch 512 in both arms; sampled GPU timestamps only in B. Comparison measures instrumentation overhead, not optimization gains.","vertex-stage":"Diagnostic A/B: Single Present batch 512 in both arms; sampled CPU vertex stages and format observations only in B. GPU timestamp queries off. No geometry changes."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
     summary["benchmark_checkpoint"] = checkpoint
@@ -456,6 +458,12 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                 if sequence and (menu.get("menu_failed") or menu.get("menu_admitted") != len(sequence)):
                     row["complete"] = False
                     row["error"] = "Recorded menu sequence was not fully admitted"
+                if sequence:
+                    skip=menu.get("fmv_auto_skip") or {}
+                    if (skip.get("enabled") is not True or skip.get("pending")
+                            or skip.get("admitted") != len(skip.get("attempts", []))):
+                        row["complete"]=False
+                        row["error"]="FMV skip admissions incomplete or missing"
                 if learn_menu and row.get("complete"):
                     try:
                         if menu.get("recording_schema")!=3:

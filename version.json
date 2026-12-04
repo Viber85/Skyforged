@@ -1,5 +1,5 @@
 {
-  "version": "0.0.88",
-  "impact": "runtime",
-  "notes": "CPU-only sampled Vertex Stage Profiler. Keep 0.0.87 Vulkan backend unchanged. Diagnostic A/B uses Single Present and batch 512 in both arms; only B captures vertex stage timings and declared attribute format distributions. No geometry changes, SIMD, additional GPU queries, workers or caches. Incremental optimized O1 build required; preserve pre-vertex-stage and pre-render-pass backups and existing input recordings. Verify Real SPURS visual output before benchmarking."
+  "version": "0.0.89",
+  "impact": "launcher",
+  "notes": "Adaptive FMV skip during full-session AutoBench replay: bounded Start attempts only after both Bink threads are confirmed; stops on first thread exit or ambiguous evidence. Recorded input remains ordered and separately counted. Same policy in both arms. No runtime, Vulkan or vertex changes. Existing recordings retained. No rebuild needed."
 }

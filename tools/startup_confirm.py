@@ -3,9 +3,13 @@ import re
 import threading
 import time
 import virtual_pad
+from benchmark_scene import SceneObserver
 
 MAX_COMMANDS = 8192
 MAX_OFFSET = 300.0
+FMV_GRACE = 1.5
+FMV_RETRY = 1.0
+FMV_MAX_STARTS = 20
 
 class StartupConfirm:
     def __init__(self, path, clock=time.monotonic, menu_sequence=None, learn_menu=False, full_boot=False):
@@ -40,6 +44,13 @@ class StartupConfirm:
         self.startup_pending = False
         self.recording_overflow = False
         self.ignored_shutdown_presses = 0
+        # Replay only; manual learning stays byte-for-byte unchanged.
+        self.fmv = SceneObserver() if full_boot and self.menu_sequence and not learn_menu else None
+        self.fmv_attempts = []
+        self.fmv_admitted = 0
+        self.fmv_pending = False
+        self.fmv_counts = {}
+        self.last_start_s = -FMV_RETRY
 
     def start(self):
         self.worker = threading.Thread(target=self._loop, daemon=True)
@@ -51,6 +62,8 @@ class StartupConfirm:
 
     def observe_line(self, line, elapsed):
         with self.lock:
+            if self.fmv:
+                self.fmv.observe(line, self.clock()-self.started)
             if "window swapchain " in line:
                 self.display_ready = True
             if "[RSX FPS]" in line:
@@ -73,6 +86,8 @@ class StartupConfirm:
                     if len(self.admissions) < MAX_COMMANDS + 16:
                         self.admissions.append({"t": round(elapsed,3), "mask":match[1]})
                     mask = int(match[1],16)
+                    if mask == virtual_pad.MASKS["start"]:
+                        self.last_start_s = self.clock()-self.started
                     if self.boundary_s is not None:
                         offset = self.clock()-self.started-self.boundary_s
                         button = next((k for k,v in virtual_pad.MASKS.items() if v == mask), None)
@@ -86,7 +101,11 @@ class StartupConfirm:
                             else:
                                 self.recording_overflow = True
                         if self.menu_pending_mask == mask:
-                            self.menu_admitted += 1
+                            if self.fmv_pending:
+                                self.fmv_admitted += 1
+                                self.fmv_pending = False
+                            else:
+                                self.menu_admitted += 1
                             self.menu_pending_mask = None
                             self.menu_pending_s = None
                     if mask == 0x4000:
@@ -131,10 +150,16 @@ class StartupConfirm:
                 self.menu_failed = True
                 print("AutoBench menu replay stopped: no input admission", flush=True)
             return
-        if self.menu_index >= len(self.menu_sequence):
+        event = self.menu_sequence[self.menu_index] if self.menu_index < len(self.menu_sequence) else None
+        due = self.boundary_s + event["offset_s"] if event else float("inf")
+        # A recorded Start due now or shortly takes priority. All other
+        # recorded events remain queued in order; an extra Start is counted
+        # independently and shares the same one-at-a-time admission gate.
+        if not (event and event["button"] == "start" and due <= elapsed + 0.3):
+            if self._fmv_tick(elapsed):
+                return
+        if event is None:
             return
-        event = self.menu_sequence[self.menu_index]
-        due = self.boundary_s + event["offset_s"]
         if elapsed < due:
             return
         if elapsed > due + 5:
@@ -154,6 +179,36 @@ class StartupConfirm:
         if event["button"] == "start" or self.menu_index % 25 == 0:
             print(f"AutoBench replay #{self.menu_index}: {event['button']} at +{elapsed-self.boundary_s:.3f}s", flush=True)
 
+    def _fmv_tick(self, elapsed):
+        if not self.fmv or self.fmv.uncertain or not self.fmv.movies or elapsed >= MAX_OFFSET-1:
+            return False
+        movie = self.fmv.movies[-1]
+        # File open alone could be a preload. Require both named Bink
+        # threads and stop immediately when either is observed to finish.
+        if (movie["end_s"] is not None or set(movie["threads"]) != {"Audio", "IO"}
+                or movie["finished"] or elapsed-movie["start_s"] < FMV_GRACE
+                or elapsed-self.last_start_s < FMV_RETRY):
+            return False
+        index = len(self.fmv.movies)-1
+        if self.fmv_counts.get(index, 0) >= FMV_MAX_STARTS:
+            return False
+        try:
+            if self.path.stat().st_size:
+                return False
+            virtual_pad.send(self.path, "start")
+        except (OSError, ValueError):
+            self.menu_failed = True
+            return False
+        self.fmv_counts[index] = self.fmv_counts.get(index, 0)+1
+        self.fmv_attempts.append({"movie": movie["name"], "movie_index": index,
+                                  "offset_s": round(elapsed, 3)})
+        self.fmv_pending = True
+        self.menu_pending_s = elapsed
+        self.menu_pending_mask = virtual_pad.MASKS["start"]
+        self.last_start_s = elapsed
+        print(f"AutoBench FMV skip: Start queued for {movie['name']} at +{elapsed:.3f}s", flush=True)
+        return True
+
     def close(self):
         self.stop_event.set()
         if self.worker:
@@ -170,6 +225,11 @@ class StartupConfirm:
                     "menu_failed": self.menu_failed or self.menu_pending_s is not None,
                     "recording_overflow": self.recording_overflow,
                     "ignored_shutdown_presses": self.ignored_shutdown_presses,
+                    "fmv_auto_skip": {"enabled": self.fmv is not None,
+                                      "attempts": list(self.fmv_attempts),
+                                      "admitted": self.fmv_admitted,
+                                      "pending": self.fmv_pending,
+                                      "uncertain": bool(self.fmv and self.fmv.uncertain)},
                     "recording_schema": 3 if self.full_boot else 2,
                     "boundary_s": self.boundary_s,
                     "recorded_start_presses": sum(e["button"]=="start" for e in self.menu_recorded),

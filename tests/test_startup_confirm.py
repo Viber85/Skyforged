@@ -114,3 +114,55 @@ class StartupConfirmTests(unittest.TestCase):
             now[0]=299
             learn.observe_line("[cellPad] PAD_FILE press 0xffff",299)
             self.assertTrue(learn.report()["recording_overflow"])
+
+    def test_dynamic_fmv_skip_separate_admission_and_stop(self):
+        with tempfile.TemporaryDirectory() as d:
+            pad=Path(d)/"pad.txt"
+            pad.touch()
+            now=[0.0]
+            replay=StartupConfirm(pad,clock=lambda:now[0],full_boot=True,
+                menu_sequence=[{"offset_s":10.0,"button":"cross"}])
+            def observe(line,elapsed):
+                now[0]=elapsed
+                replay.observe_line(line,elapsed)
+            observe("window swapchain 1280x720",0.1)
+            observe("[sys_fs] open OK: /fmv/late.bik",1)
+            replay.tick(3)
+            self.assertEqual(pad.read_text(),"")
+            observe('[SYS] sys_ppu_thread_create tid=33 name="Bink Audio Thread"',3)
+            replay.tick(4)
+            self.assertEqual(pad.read_text(),"")
+            observe('[SYS] sys_ppu_thread_create tid=34 name="Bink IO Thread"',4)
+            replay.tick(4.1)
+            self.assertEqual(pad.read_text(),"0x0008 12\n")
+            replay.tick(4.5)
+            self.assertEqual(len(replay.report()["fmv_auto_skip"]["attempts"]),1)
+            pad.write_text("")
+            observe("[cellPad] PAD_FILE press 0x0008",4.6)
+            self.assertEqual(replay.report()["menu_admitted"],0)
+            self.assertEqual(replay.report()["fmv_auto_skip"]["admitted"],1)
+            replay.tick(5.1)
+            self.assertEqual(pad.read_text(),"")
+            observe("[THREAD 33] -- thread finished",5.5)
+            replay.tick(6.6)
+            self.assertEqual(pad.read_text(),"")
+            observe("[THREAD 34] -- thread finished",7)
+            replay.tick(10)
+            self.assertEqual(pad.read_text(),"0x4000 12\n")
+            pad.write_text("")
+            observe("[cellPad] PAD_FILE press 0x4000",10.1)
+            self.assertEqual(replay.report()["menu_admitted"],1)
+            self.assertFalse(replay.report()["menu_failed"])
+
+    def test_fmv_does_not_inject_in_manual_recording(self):
+        with tempfile.TemporaryDirectory() as d:
+            pad=Path(d)/"pad.txt"
+            pad.touch()
+            learn=StartupConfirm(pad,learn_menu=True,full_boot=True)
+            learn.observe_line("window swapchain 1280x720",1)
+            learn.observe_line("[sys_fs] open OK: /fmv/movie.bik",2)
+            learn.observe_line('[SYS] sys_ppu_thread_create tid=33 name="Bink Audio Thread"',2)
+            learn.observe_line('[SYS] sys_ppu_thread_create tid=34 name="Bink IO Thread"',2)
+            learn.tick(10)
+            self.assertEqual(pad.read_text(),"")
+            self.assertFalse(learn.report()["fmv_auto_skip"]["enabled"])
