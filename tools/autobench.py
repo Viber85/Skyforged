@@ -38,45 +38,37 @@ WINDOW = (100, 120)
 EXPERIMENTS=("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present","single-pipeline","single-batch","gpu-timestamp","vertex-stage","snorm-simd","packed-simd","remap-fast","vertex-reuse")
 PRIMARY_METRIC="guest_post_fmv_mean_fps"
 
+# Cumulative experiments share a control profile; the final flag is candidate-only.
+CUMULATIVE_FLAGS = {
+    "vertex-reuse": ("single-present", "snorm-simd", "packed-simd", "remap-fast", "vertex-reuse"),
+    "remap-fast": ("single-present", "snorm-simd", "packed-simd", "remap-fast"),
+    "packed-simd": ("single-present", "snorm-simd", "packed-simd"),
+    "snorm-simd": ("single-present", "snorm-simd"),
+    "vertex-stage": ("single-present", "vertex-stage"),
+    "gpu-timestamp": ("single-present", "gpu-timestamp"),
+    "single-batch": ("single-present", "batch-1024"),
+    "single-pipeline": ("single-present", "pipeline-memo"),
+}
+SINGLE_FLAGS = {"vertex-worker", "pipeline-memo", "descriptor-memo", "single-present"}
+COMBINED_MODES = {"single-batch": "rsx-single-batch-1024-test",
+                  "single-pipeline": "rsx-single-pipeline-test"}
+
+
 def arm_flags(experiment,arm):
-    if experiment=="vertex-reuse":
-        return ["--rsx-single-present-test","--rsx-snorm-simd-test","--rsx-packed-simd-test","--rsx-remap-fast-test"] + (["--rsx-vertex-reuse-test"] if arm=="candidate" else [])
-    if experiment=="remap-fast":
-        return ["--rsx-single-present-test","--rsx-snorm-simd-test","--rsx-packed-simd-test"] + (["--rsx-remap-fast-test"] if arm=="candidate" else [])
-    if experiment=="packed-simd":
-        return ["--rsx-single-present-test","--rsx-snorm-simd-test"] + (["--rsx-packed-simd-test"] if arm=="candidate" else [])
-    if experiment=="snorm-simd":
-        return ["--rsx-single-present-test"] + (["--rsx-snorm-simd-test"] if arm=="candidate" else [])
-    if experiment=="vertex-stage":
-        return ["--rsx-single-present-test"] + (["--rsx-vertex-stage-test"] if arm=="candidate" else [])
-    if experiment=="gpu-timestamp":
-        return ["--rsx-single-present-test"] + (["--rsx-gpu-timestamp-test"] if arm=="candidate" else [])
-    if experiment=="single-batch":
-        return ["--rsx-single-present-test"] + (["--rsx-batch-1024-test"] if arm=="candidate" else [])
-    if experiment=="single-pipeline":
-        return ["--rsx-single-present-test"] + (["--rsx-pipeline-memo-test"] if arm=="candidate" else [])
-    flags={"vertex-worker":"--rsx-vertex-worker-test","pipeline-memo":"--rsx-pipeline-memo-test",
-           "descriptor-memo":"--rsx-descriptor-memo-test","single-present":"--rsx-single-present-test"}
-    return [flags.get(experiment,MODES[arm]) if arm=="candidate" else MODES[arm]]
+    if experiment in CUMULATIVE_FLAGS:
+        stages = CUMULATIVE_FLAGS[experiment]
+        return ["--rsx-" + stage + "-test" for stage in
+                (stages if arm == "candidate" else stages[:-1])]
+    if arm == "candidate" and experiment in SINGLE_FLAGS:
+        return ["--rsx-" + experiment + "-test"]
+    return [MODES[arm]]
+
 
 def expected_mode(experiment,arm):
-    if experiment=="vertex-reuse":
-        return "rsx-vertex-reuse-test" if arm=="candidate" else "rsx-remap-fast-test"
-    if experiment=="remap-fast":
-        return "rsx-remap-fast-test" if arm=="candidate" else "rsx-packed-simd-test"
-    if experiment=="packed-simd":
-        return "rsx-packed-simd-test" if arm=="candidate" else "rsx-snorm-simd-test"
-    if experiment=="snorm-simd":
-        return "rsx-snorm-simd-test" if arm=="candidate" else "rsx-single-present-test"
-    if experiment=="vertex-stage":
-        return "rsx-vertex-stage-test" if arm=="candidate" else "rsx-single-present-test"
-    if experiment=="gpu-timestamp":
-        return "rsx-gpu-timestamp-test" if arm=="candidate" else "rsx-single-present-test"
-    if experiment=="single-batch":
-        return "rsx-single-batch-1024-test" if arm=="candidate" else "rsx-single-present-test"
-    if experiment=="single-pipeline":
-        return "rsx-single-pipeline-test" if arm=="candidate" else "rsx-single-present-test"
-    return arm_flags(experiment,arm)[0][2:]
+    if arm == "candidate" and experiment in COMBINED_MODES:
+        return COMBINED_MODES[experiment]
+    return arm_flags(experiment,arm)[-1][2:]
+
 
 def read_json(path):
     with path.open(encoding="utf-8") as f:
