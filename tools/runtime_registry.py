@@ -4,6 +4,7 @@ import os
 
 # variant: (label, status filename, build directory, executable)
 RUNTIMES = {
+    "optimized-pre-rsx-affinity": ("Previous build (pre-RSX Affinity)", "optimized_pre_rsx_affinity_status.json", "runtime_build_optimized", "MyGameRecomp.pre-rsx-affinity"),
     "optimized": ("Optimized O1", "optimized_runtime_status.json", "runtime_build_optimized", "MyGameRecomp"),
     "optimized-pre-vertex-reuse": ("Previous build (pre-Vertex Reuse)", "optimized_pre_vertex_reuse_status.json", "runtime_build_optimized", "MyGameRecomp.pre-vertex-reuse"),
     "optimized-pre-remap-fast": ("Previous build (pre-Remap Fast)", "optimized_pre_remap_fast_status.json", "runtime_build_optimized", "MyGameRecomp.pre-remap-fast"),
