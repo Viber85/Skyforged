@@ -93,7 +93,9 @@ def cmake_git_wrapper(port):
 def run_logged(args,log):
     # Keep complete output on disk while forwarding it to the UI.
     with log.open("w",encoding="utf-8") as out:
-        proc=subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+        env=os.environ.copy()
+        env.pop("LD_PRELOAD",None)
+        proc=subprocess.Popen(args,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
                               text=True,errors="replace",bufsize=1)
         for line in proc.stdout:
             out.write(line)
@@ -142,6 +144,15 @@ def build(run,jobs):
             if dest.exists() and any(p.is_symlink() for p in (dest,*dest.rglob("*"))):
                 raise ValueError("Unexpected symlink in Next source tree")
             shutil.copytree(source,dest,dirs_exist_ok=True)
+        # The Classic lift emits calls to the exact VMX inline helpers.
+        # The Next SDK does not ship this standalone header. Copy only
+        # this self-contained compatibility header into the isolated lift.
+        classic_vmx=ROOT/"local"/"ps3recomp"/"runtime"/"ppu"/"ppu_vmx.h"
+        if not classic_vmx.is_file():
+            raise ValueError("Classic VMX compatibility header missing; run Setup tools")
+        target=port/"generated"/"ppu_vmx.h"
+        if not target.exists() or target.read_bytes()!=classic_vmx.read_bytes():
+            shutil.copy2(classic_vmx,target)
         progress(1,4,"Configure Next Vulkan HAL")
         wrapper=cmake_git_wrapper(port)
         args=[cmake,"-S",str(port),"-B",str(build_dir),
