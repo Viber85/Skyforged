@@ -186,3 +186,16 @@ jobs:
               build/${test}_ci
             done
           done
+
+      - name: Validate exact vertex reuse and invalidation
+        run: |
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          import rsx_vertex_reuse_patch as reuse
+          src=Path("local/ps3recomp")/reuse.SOURCE
+          src.write_text(reuse.transform(src.read_text()))
+          PY
+          for compiler in cc clang; do
+            $compiler -std=gnu17 -O1 -ffunction-sections -fdata-sections -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video tests/vertex_reuse_ci.c -Wl,--gc-sections -o build/vertex_reuse_ci
+            build/vertex_reuse_ci
+          done

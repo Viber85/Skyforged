@@ -41,6 +41,7 @@ import rsx_vertex_stage_patch
 import rsx_snorm_simd_patch
 import rsx_packed_simd_patch
 import rsx_remap_fast_patch
+import rsx_vertex_reuse_patch
 import vertex_stage_report
 from runtime_registry import RUNTIMES, runtime_paths
 import rsx_batch_test
@@ -209,13 +210,15 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False, checkpoint_id=None, full_boot_input=False, vertex_worker=False, pipeline_memo=False, descriptor_memo=False, single_present=False, gpu_timestamp=False, vertex_stage=False, snorm_simd=False, packed_simd=False, remap_fast=False):
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False, checkpoint_id=None, full_boot_input=False, vertex_worker=False, pipeline_memo=False, descriptor_memo=False, single_present=False, gpu_timestamp=False, vertex_stage=False, snorm_simd=False, packed_simd=False, remap_fast=False, vertex_reuse=False):
     if checkpoint_id is not None and mode != 'boot-assets':
         raise ValueError('Benchmark checkpoint requires a timed asset boot')
     # Only the explicitly selected combination of single present and pipeline memo
     # may overlap; all other renderer experiments remain mutually exclusive.
     if sum(bool(x) for x in (inflight,vertex_fast,vertex_worker,descriptor_memo, pipeline_memo or single_present))>1 or (single_present and pipeline_memo and not full_boot_input):
         raise ValueError('Choose one experimental renderer path')
+    if vertex_reuse and not remap_fast:
+        raise ValueError("Vertex Reuse requires cumulative SIMD and Remap Fast baseline")
     if remap_fast and not packed_simd:
         raise ValueError("Remap Fast requires both SIMD baselines")
     if packed_simd and not snorm_simd:
@@ -392,7 +395,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env["SKY_VK_BATCH_INFLIGHT"]="1"
     env.pop("SKY_BENCH_FIXED_WINDOW",None)
     env.pop("SKY_RSX_VERTEX_WORKER",None)
-    for key in ("SKY_RSX_PIPELINE_MEMO","SKY_VK_DESCRIPTOR_MEMO","SKY_HOST_SINGLE_PRESENT","SKY_GPU_TIMESTAMP_PATH","SKY_VERTEX_PROFILE_PATH","SKY_RSX_SNORM_SIMD","SKY_RSX_PACKED_SIMD","SKY_RSX_REMAP_FAST","SKY_BENCH_FLIP_TRACE","SKY_BENCH_PRESENT_TRACE","SKY_BENCH_ENGINE_PRESENT_TRACE"):
+    for key in ("SKY_RSX_PIPELINE_MEMO","SKY_VK_DESCRIPTOR_MEMO","SKY_HOST_SINGLE_PRESENT","SKY_GPU_TIMESTAMP_PATH","SKY_VERTEX_PROFILE_PATH","SKY_RSX_SNORM_SIMD","SKY_RSX_PACKED_SIMD","SKY_RSX_REMAP_FAST","SKY_RSX_VERTEX_REUSE","SKY_BENCH_FLIP_TRACE","SKY_BENCH_PRESENT_TRACE","SKY_BENCH_ENGINE_PRESENT_TRACE"):
         env.pop(key,None)
     if single_present:
         if not full_boot_input or report.get("runtime_patch",{}).get("rsx_single_present_profile")!=rsx_single_present_patch.PROFILE:
@@ -414,6 +417,10 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         if report.get("runtime_patch",{}).get("rsx_remap_fast_profile")!=rsx_remap_fast_patch.PROFILE:
             raise ValueError("Build optimized runtime from 0.0.92 before Remap Fast")
         env["SKY_RSX_REMAP_FAST"]="1"
+    if vertex_reuse:
+        if report.get("runtime_patch",{}).get("rsx_vertex_reuse_profile")!=rsx_vertex_reuse_patch.PROFILE:
+            raise ValueError("Build optimized runtime from 0.0.93 before Vertex Reuse")
+        env["SKY_RSX_VERTEX_REUSE"]="1"
     if vertex_stage:
         if report.get("runtime_patch",{}).get("rsx_vertex_stage_profile")!=rsx_vertex_stage_patch.PROFILE:
             raise ValueError("Build optimized runtime from 0.0.88 before vertex stage profiling")
@@ -679,7 +686,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     write_report(out, "fps_samples.json", {"boot_id":out.name,"samples":fps_samples,"note":"Host presentation samples, not verified gameplay FPS."})
     if startup_confirm:
         input_info["startup_confirm"] = startup_confirm.report()
-    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-remap-fast-test" if remap_fast else "rsx-packed-simd-test" if packed_simd else "rsx-snorm-simd-test" if snorm_simd else "rsx-vertex-stage-test" if vertex_stage else "rsx-gpu-timestamp-test" if gpu_timestamp else "rsx-single-batch-1024-test" if single_batch else "rsx-single-pipeline-test" if single_present and pipeline_memo else "rsx-single-present-test" if single_present else "rsx-descriptor-memo-test" if descriptor_memo else "rsx-pipeline-memo-test" if pipeline_memo else "rsx-vertex-worker-test" if vertex_worker else "rsx-inflight-test" if inflight else "rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
+    summary = dict(mode=mode, boot_id=out.name, optimization=report.get("optimization","O0"), diagnostics_mode="rsx-vertex-reuse-test" if vertex_reuse else "rsx-remap-fast-test" if remap_fast else "rsx-packed-simd-test" if packed_simd else "rsx-snorm-simd-test" if snorm_simd else "rsx-vertex-stage-test" if vertex_stage else "rsx-gpu-timestamp-test" if gpu_timestamp else "rsx-single-batch-1024-test" if single_batch else "rsx-single-pipeline-test" if single_present and pipeline_memo else "rsx-single-present-test" if single_present else "rsx-descriptor-memo-test" if descriptor_memo else "rsx-pipeline-memo-test" if pipeline_memo else "rsx-vertex-worker-test" if vertex_worker else "rsx-inflight-test" if inflight else "rsx-vertex-test" if vertex_fast else "rsx-color-retire-test" if color_retire else "rsx-profiler" if rsx_profiler else "fast-spu-discovery" if fast_discovery else "rsx-texture-retire-test" if texture_retire else "rsx-color-init-test" if color_init else "rsx-snapshot-batch-test" if snapshot_batch else "rsx-batch-1024-test" if batch_1024 else "rsx-present-thread-test" if present_thread else "rsx-direct-test" if direct_present else "rsx-batch-test" if rsx_batch else "timeline-test" if timeline_test else "low-latency-test" if low_latency else "performance-test" if performance_test else "quiet-stall" if quiet else "crash" if crash else "detailed" if detailed and mode != "launch-game" else "quiet", crash_debugger=crash_result, quiet_stall=quiet_result, shutdown_reason=shutdown_reason, fps_sample_count=len(fps_samples), launcher_lines_suppressed=suppressed, runtime_variant=variant, spurs_admission="ready-count" if real_admission else "legacy", runtime_patch=report.get("runtime_patch"), runtime_libraries=library_info, detailed_diagnostics=observation, return_code=code, exit_signal=sig, elapsed_seconds=round(time.monotonic()-started),
                    timed_out=timed.is_set(), forced_kill=forced.is_set(),
                    duration_limit=seconds if mode != "launch-game" else None,
                    requested_driver=driver, actual_window_driver=window_driver,
@@ -761,6 +768,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
             summary["packed_simd"]=rsx_packed_simd_patch.summarize(lines)
         with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
             summary["remap_fast"]=rsx_remap_fast_patch.summarize(lines)
+        with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
+            summary["vertex_reuse"]=rsx_vertex_reuse_patch.summarize(lines)
     if vertex_stage:
         with (out/"boot.log").open(encoding="utf-8",errors="replace") as lines:
             vertex_meta=vertex_stage_report.metadata(lines)
@@ -835,6 +844,7 @@ def main():
     parser.add_argument("--rsx-snorm-simd-test", action="store_true")
     parser.add_argument("--rsx-packed-simd-test", action="store_true")
     parser.add_argument("--rsx-remap-fast-test", action="store_true")
+    parser.add_argument("--rsx-vertex-reuse-test", action="store_true")
     a = parser.parse_args()
     if a.quiet_stall and (a.detailed or a.crash_debug):
         parser.error("Choose one diagnostic mode.")
@@ -847,7 +857,7 @@ def main():
         elif a.action == "extract-workload":
             workload(run, a.elf)
         else:
-            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu, a.rsx_inflight_test, a.benchmark_checkpoint, a.full_boot_input, a.rsx_vertex_worker_test, a.rsx_pipeline_memo_test, a.rsx_descriptor_memo_test, a.rsx_single_present_test, a.rsx_gpu_timestamp_test, a.rsx_vertex_stage_test, a.rsx_snorm_simd_test, a.rsx_packed_simd_test, a.rsx_remap_fast_test)
+            boot(run, a.elf, a.action, a.seconds, a.driver, a.engine, a.pad_file, a.variant, a.detailed, a.crash_debug, a.real_admission, a.quiet_stall, a.dma_source, a.performance_test, a.low_latency_test, a.timeline_test, a.rsx_batch_test, a.rsx_direct_test, a.rsx_present_thread_test, a.rsx_batch_1024_test, a.rsx_snapshot_batch_test, a.rsx_color_init_test, a.rsx_texture_retire_test, a.fast_spu_discovery, a.rsx_profiler, a.rsx_color_retire_test, a.rsx_vertex_test, a.auto_confirm_startup, json.loads(a.menu_sequence.read_text()) if a.menu_sequence else None, a.learn_menu, a.rsx_inflight_test, a.benchmark_checkpoint, a.full_boot_input, a.rsx_vertex_worker_test, a.rsx_pipeline_memo_test, a.rsx_descriptor_memo_test, a.rsx_single_present_test, a.rsx_gpu_timestamp_test, a.rsx_vertex_stage_test, a.rsx_snorm_simd_test, a.rsx_packed_simd_test, a.rsx_remap_fast_test, a.rsx_vertex_reuse_test)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as e:
         parser.exit(1, f"Skyforged: {e}\n")
 

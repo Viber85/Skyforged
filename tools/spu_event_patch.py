@@ -265,6 +265,8 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         replacements[packed.SOURCE]=packed.transform(replacements[packed.SOURCE])
         import rsx_remap_fast_patch as remap_fast
         replacements[remap_fast.SOURCE]=remap_fast.transform(replacements[remap_fast.SOURCE])
+        import rsx_vertex_reuse_patch as reuse
+        replacements[reuse.SOURCE]=reuse.transform(replacements[reuse.SOURCE])
         replacements[memo.VULKAN]=desc.transform_vulkan(memo.transform_vulkan(replacements[memo.VULKAN]))
         replacements[memo.GCM]=memo.transform_gcm(replacements.get(memo.GCM,(upstream/memo.GCM).read_text()))
         import rsx_single_present_patch as single
