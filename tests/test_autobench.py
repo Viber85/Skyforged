@@ -8,6 +8,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import autobench as bench
 
 class AutoBenchTests(unittest.TestCase):
+    def test_all_experiment_flag_contracts(self):
+        # Independent expected CLI flags and diagnostic mode names.
+        cases = {
+            "aa": ("color-retire", "color-retire", "color-retire"),
+            "vertex-worker": ("color-retire", "vertex-worker", "vertex-worker"),
+            "pipeline-memo": ("color-retire", "pipeline-memo", "pipeline-memo"),
+            "descriptor-memo": ("color-retire", "descriptor-memo", "descriptor-memo"),
+            "single-present": ("color-retire", "single-present", "single-present"),
+            "single-pipeline": ("single-present", "single-present pipeline-memo", "single-pipeline"),
+            "single-batch": ("single-present", "single-present batch-1024", "single-batch-1024"),
+            "gpu-timestamp": ("single-present", "single-present gpu-timestamp", "gpu-timestamp"),
+            "vertex-stage": ("single-present", "single-present vertex-stage", "vertex-stage"),
+            "snorm-simd": ("single-present", "single-present snorm-simd", "snorm-simd"),
+            "packed-simd": ("single-present snorm-simd", "single-present snorm-simd packed-simd", "packed-simd"),
+            "remap-fast": ("single-present snorm-simd packed-simd", "single-present snorm-simd packed-simd remap-fast", "remap-fast"),
+            "vertex-reuse": ("single-present snorm-simd packed-simd remap-fast", "single-present snorm-simd packed-simd remap-fast vertex-reuse", "vertex-reuse"),
+        }
+        self.assertEqual(set(cases), set(bench.EXPERIMENTS))
+        for experiment, (control, candidate, mode) in cases.items():
+            for arm, flags, expected in (("control", control, control.split()[-1]),
+                                         ("candidate", candidate, mode)):
+                with self.subTest(experiment=experiment, arm=arm):
+                    self.assertEqual(bench.arm_flags(experiment, arm),
+                                     ["--rsx-" + flag + "-test" for flag in flags.split()])
+                    self.assertEqual(bench.expected_mode(experiment, arm),
+                                     "rsx-" + expected + "-test")
+
     def fixture(self, path, arm="control", timed=True):
         status = {"boot_id":path.name, "diagnostics_mode":bench.MODES[arm][2:],
                   "runtime_variant":"optimized", "rsx_inflight":{"enabled":False,"submitted":0,"waits":0,"pending":0,"final":False,"wait_us":0},"shutdown_reason":"time_limit" if timed else "exit",
