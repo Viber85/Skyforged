@@ -11,6 +11,11 @@ from PySide6.QtWidgets import (QApplication,QMainWindow,QWidget,QVBoxLayout,QHBo
     QFormLayout,QLabel,QLineEdit,QPushButton,QComboBox,QListWidget,QStackedWidget,
     QPlainTextEdit,QProgressBar,QFileDialog,QMessageBox,QScrollArea,QGridLayout)
 
+# Shared diagnostic routing policy; action names and defaults remain unchanged.
+TIMED_DIAGNOSTICS = frozenset(("performance-test","low-latency-test","timeline-test","rsx-batch-test","rsx-direct-test","rsx-present-thread-test","rsx-batch-1024-test","rsx-snapshot-batch-test","rsx-color-init-test","rsx-texture-retire-test","fast-spu-discovery","rsx-profiler","rsx-color-retire-test","rsx-inflight-test","rsx-vertex-test"))
+DISPATCH_DIAGNOSTICS = TIMED_DIAGNOSTICS - {"performance-test", "low-latency-test", "timeline-test"}
+UNTIMED_FALLBACK_DETAILS = TIMED_DIAGNOSTICS | {"quiet-stall", "crash-spurs", "dma-source"}
+
 class Window(QMainWindow):
     def __init__(self,url,token):
         super().__init__()
@@ -32,14 +37,34 @@ class Window(QMainWindow):
             scroll=QScrollArea(); scroll.setWidgetResizable(True); scroll.setWidget(page)
             self.stack.addWidget(scroll); self.pages[name]=form
         nav.currentRowChanged.connect(self.stack.setCurrentIndex); nav.setCurrentRow(0)
+        self._build_overview_page()
+        self._build_game_files_page()
+        self._build_build_page()
+        self._build_runtime_page()
+        self._build_autobench_page()
+        self._build_controllers_page()
+        self._build_advanced_page()
+        self._build_diagnostics_page()
+        self._build_settings_page()
+        self.progress=QProgressBar(); right.addWidget(self.progress)
+        self.log=QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMinimumHeight(72); self.log.setMaximumHeight(110); self.log.document().setMaximumBlockCount(1200); right.addWidget(self.log); self.log.hide()
+        bar=QHBoxLayout(); right.addLayout(bar); self.cancel=QPushButton("Cancel / stop game"); self.cancel.clicked.connect(lambda:self.post("cancel")); bar.addWidget(self.cancel); bar.addStretch()
+        self.log_toggle=QPushButton("Show log"); self.log_toggle.setCheckable(True); bar.addWidget(self.log_toggle)
+        self.log_toggle.toggled.connect(self.toggle_log)
+        self.timer=QTimer(self); self.timer.timeout.connect(self.refresh); self.timer.start(900); self.refresh()
+    def _build_overview_page(self):
         p=self.pages["Overview"]; self.summary=QLabel(); self.summary.setWordWrap(True); p.addWidget(self.summary)
         self.button(p,"Build optimized runtime (O1)","optimized-build"); self.button(p,"Launch game","launch-game")
         self.button(p,"Run boot test with assets","boot-assets")
+
+    def _build_game_files_page(self):
         p=self.pages["Game files"]
         for key,label,folder in (("elf","Decrypted EBOOT.elf",False),("disc","Disc directory",True),("update","Optional game update",True)):
             p.addWidget(QLabel(label)); row=QHBoxLayout(); field=QLineEdit(); self.fields[key]=field; row.addWidget(field)
             btn=QPushButton("Browse…"); btn.clicked.connect(lambda checked=False,k=key,f=folder:self.browse(k,f)); row.addWidget(btn); p.addLayout(row)
         self.button(p,"Verify & analyze","analyze"); self.button(p,"Prepare asset test copy","prepare-assets")
+
+    def _build_build_page(self):
         p=self.pages["Build"]
         self.button(p,"Build optimized runtime (O1)","optimized-build")
         self.build_panel=BuildPanel(); p.addWidget(self.build_panel)
@@ -48,6 +73,8 @@ class Window(QMainWindow):
         back=QPushButton("Back to Overview"); back.clicked.connect(lambda:self.nav.setCurrentRow(0)); p.addWidget(back)
         self.button(p,"Setup / repair tools","setup"); self.combo(p,"jobs","Compiler jobs",[(str(i),i) for i in (1,2,4,8,12)],2)
         for label,action in (("Run PPU & SPU analysis","probe"),("Generate fixed PPU","lift-fixed"),("Validate PPU","validate"),("Recompile embedded SPU","spu"),("Generate SPU policy candidate","policy-generate")): self.button(p,label,action)
+
+    def _build_runtime_page(self):
         p=self.pages["Runtime"]; self.combo(p,"run","Previous completed lift",[],"")
         self.combo(p,"variant","Runtime (available builds)",[("Optimized O1","optimized")],"optimized")
         self.combo(p,"seconds","Boot duration",[(str(i)+" s",i) for i in (30,60,120,180,300)],180)
@@ -55,6 +82,8 @@ class Window(QMainWindow):
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
         self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("Frame timeline (100–120 s)","timeline-test"),("Frames in flight (experimental)","rsx-inflight-test"),("RSX performance profiler","rsx-profiler")],"quiet-stall")
         for label,action in (("Boot test with assets","boot-assets"),("Launch game","launch-game")): self.button(p,label,action)
+
+    def _build_autobench_page(self):
         p=self.pages["AutoBench"]; info=QLabel("Repeatability A/A: identical synchronous color-retirement profiles. Frames in Flight and Vertex Fast disabled. Use 300 s, record all virtual Controller inputs manually from startup, including initial Cross and cutscene skips. Vertex stage profiling samples CPU geometry preparation and declared attribute formats. Both arms use Single Present and batch 512. GPU timestamp profiling remains separately available. Guest flip cadence is primary. Inspect visuals during each run. Both require the new O1 runtime, fixed 1280x720, and matching FMV/level markers. Gameplay is not visually verified. Results stay local."); info.setWordWrap(True); p.addWidget(info)
         self.checkpoint_status=QLabel("No checkpoint pinned"); self.checkpoint_status.setWordWrap(True); p.addWidget(self.checkpoint_status)
         self.combo(p,"checkpoint_boot","Checkpoint source (finished boot)",[],"")
@@ -75,9 +104,13 @@ class Window(QMainWindow):
         self.button(p,"Run single present + pipeline A/B (2 boots)","autobench-single-pipeline")
         self.button(p,"Run pipeline memo A/B (2 boots)","autobench-pipeline-memo")
         self.button(p,"Open results","open")
+
+    def _build_controllers_page(self):
         p=self.pages["Controllers"]; self.button(p,"Detect & test controller","controller-test"); self.button(p,"Test vibration","controller-rumble"); self.button(p,"Test controller in game (300 s)","rsx-batch-test"); self.padinfo=QLabel(); p.addWidget(self.padinfo); grid=QGridLayout(); p.addLayout(grid); self.pads=[]
         for i,k in enumerate(("up","down","left","right","cross","circle","square","triangle","start","select","l1","r1","l2","r2","l3","r3")):
             btn=QPushButton(k.title()); btn.clicked.connect(lambda checked=False,k=k:self.post("pad-press",button=k)); grid.addWidget(btn,i//4,i%4); self.pads.append(btn)
+
+    def _build_advanced_page(self):
         p=self.pages["Advanced"]
         p.addWidget(QLabel("Legacy build and recovery tools"))
         for label,action in (("Generate original PPU","lift"),("Build scaffold","build"),("Compile first PPU chunk","compile-first"),("Compile all PPU chunks","compile-all"),("Configure native runtime","runtime-configure"),("Build native runtime","runtime-build"),("Build policy runtime O0","policy-build"),("Empty boot test","boot-empty"),("Extract observed SPU workload","extract-workload"),("Recover menu from previous tests","autobench-history")): self.button(p,label,action)
@@ -90,15 +123,14 @@ class Window(QMainWindow):
         self.button(p,"Vertex worker A/B (experimental, slower)","autobench-vertex-worker")
         self.button(p,"Run vertex preparation test (300 s)","rsx-vertex-test"); self.button(p,"Run color attachment retirement test (300 s)","rsx-color-retire-test"); self.button(p,"Run performance test (300 s)","performance-test"); self.button(p,"Run low latency test (300 s)","low-latency-test"); self.button(p,"Run batch 512 + flush profile (300 s)","rsx-batch-test"); self.button(p,"Run batch 1024 + flush profile (300 s)","rsx-batch-1024-test"); self.button(p,"Run snapshot batching test (300 s)","rsx-snapshot-batch-test"); self.button(p,"Run color target batching test (300 s)","rsx-color-init-test"); self.button(p,"Run deferred texture release test (300 s)","rsx-texture-retire-test"); self.button(p,"Run RSX direct present test (300 s)","rsx-direct-test"); self.button(p,"Run RSX present thread test (300 s)","rsx-present-thread-test")
         self.discovery_rows=QPlainTextEdit(); self.discovery_rows.setReadOnly(True); p.addWidget(self.discovery_rows)
+
+    def _build_diagnostics_page(self):
         p=self.pages["Diagnostics"]; self.button(p,"Run frames in flight test (300 s)","rsx-inflight-test"); self.button(p,"Run RSX performance profiler (300 s)","rsx-profiler"); self.button(p,"Run frame timeline test (300 s)","timeline-test"); self.button(p,"Export diagnostics","export"); self.button(p,"Test SDL window","graphics-sdl"); self.button(p,"Test Vulkan output","graphics-vulkan"); self.button(p,"Open results","open"); self.detail=QPlainTextEdit(); self.detail.setReadOnly(True); p.addWidget(self.detail)
+
+    def _build_settings_page(self):
         p=self.pages["Settings"]; self.update=QLabel(); self.update.setWordWrap(True); p.addWidget(self.update)
         self.button(p,"Check for updates","update-check"); self.install=self.button(p,"Download, install & restart","update-install")
-        self.progress=QProgressBar(); right.addWidget(self.progress)
-        self.log=QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMinimumHeight(72); self.log.setMaximumHeight(110); self.log.document().setMaximumBlockCount(1200); right.addWidget(self.log); self.log.hide()
-        bar=QHBoxLayout(); right.addLayout(bar); self.cancel=QPushButton("Cancel / stop game"); self.cancel.clicked.connect(lambda:self.post("cancel")); bar.addWidget(self.cancel); bar.addStretch()
-        self.log_toggle=QPushButton("Show log"); self.log_toggle.setCheckable(True); bar.addWidget(self.log_toggle)
-        self.log_toggle.toggled.connect(self.toggle_log)
-        self.timer=QTimer(self); self.timer.timeout.connect(self.refresh); self.timer.start(900); self.refresh()
+
     def toggle_log(self,show):
         self.log.setVisible(show)
         self.log_toggle.setText("Hide log" if show else "Show log")
@@ -129,13 +161,13 @@ class Window(QMainWindow):
         if a=="update-install" and QMessageBox.question(self,"Update","Install the checked update and restart?")!=QMessageBox.Yes:return
         if a in ("update-install","update-check","open"): self.post(a);return
         values={k:(w.text() if isinstance(w,QLineEdit) else w.currentData()) for k,w in self.fields.items()}
-        if a in ("launch-game","boot-empty") and values.get("detailed") in ("quiet-stall","crash-spurs","dma-source","performance-test","low-latency-test","timeline-test","rsx-batch-test","rsx-direct-test","rsx-present-thread-test","rsx-batch-1024-test","rsx-snapshot-batch-test","rsx-color-init-test","rsx-texture-retire-test","fast-spu-discovery","rsx-profiler","rsx-color-retire-test","rsx-inflight-test","rsx-vertex-test"):
+        if a in UNTIMED_FALLBACK_DETAILS:
             values["detailed"]="spurs"
             QMessageBox.information(self,"Skyforged","Timed diagnostic capture requires Boot test with assets. Using real SPURS without timed capture for this run.")
-        if a in ("performance-test","low-latency-test","timeline-test","rsx-batch-test","rsx-direct-test","rsx-present-thread-test","rsx-batch-1024-test","rsx-snapshot-batch-test","rsx-color-init-test","rsx-texture-retire-test","fast-spu-discovery","rsx-profiler","rsx-color-retire-test","rsx-inflight-test","rsx-vertex-test"):
+        if a in TIMED_DIAGNOSTICS:
             detail=a
             a="boot-assets"; values.update(variant="optimized",seconds=300,detailed=detail)
-            if detail in ("rsx-batch-test","rsx-direct-test","rsx-present-thread-test","rsx-batch-1024-test","rsx-snapshot-batch-test","rsx-color-init-test","rsx-texture-retire-test","fast-spu-discovery","rsx-profiler","rsx-color-retire-test","rsx-inflight-test","rsx-vertex-test"): values["engine"]="dispatch"
+            if detail in DISPATCH_DIAGNOSTICS: values["engine"]="dispatch"
         if a=="dma-source":
             a="boot-assets"; values.update(variant="optimized",seconds=300,detailed="dma-source")
         if a=="discovery-test":
