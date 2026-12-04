@@ -1,11 +1,10 @@
 """Parse bounded submitted-main-command-buffer observations."""
 import re
 import struct
-import statistics
 from collections import Counter
 from pathlib import Path
 
-PROFILE="vk-render-pass-observe-v1"
+PROFILE="vk-render-pass-count-v2"
 TRACE="render_pass_trace.bin"
 REPORT="render_pass_report.json"
 ROW=struct.Struct("=32Q")
@@ -18,7 +17,7 @@ FINAL=re.compile(r"\[sky-pass\] final records=(\d+) failed=(\d+)")
 def metadata(lines):
     out={"enabled":False,"failed":False,"final":False}
     for line in lines:
-        if "[sky-pass] enabled group=8 bins=8" in line:
+        if "[sky-pass] enabled counters=2 bins=8" in line:
             out["enabled"]=True
         if "[sky-pass] disabled:" in line:
             out.update(failed=True,reason=line.split("disabled:",1)[1].strip()[:240])
@@ -30,7 +29,7 @@ def metadata(lines):
 def summarize(path,origin_ns,meta,start=0,end=None,guest_events=None):
     out={"schema":1,"profile":PROFILE,"metadata":meta,"status":"unavailable",
          "window_s":[start,end],
-         "note":"Submitted main command buffers only. Completion clock attribution; batches crossing the window start may be included. Same-attachment candidates are not proven safe merges. Existing barriers remain. GPU groups are the first uninterrupted eight same-attachment draws of selected batches, including intervening draw barriers. Not exclusive shader time; short or interrupted runs are not sampled. Dimension bins are bounded per submission."}
+         "note":"Submitted main command buffers only. Completion clock attribution; batches crossing the window start may be included. Same-attachment candidates are not proven safe merges. Existing barriers remain. CPU counters only; no draw-group GPU queries. Dimension bins are bounded per submission."}
     try:
         if not meta.get("enabled") or meta.get("failed"):
             raise ValueError(meta.get("reason","render pass profiler not active or failed"))
@@ -53,14 +52,12 @@ def summarize(path,origin_ns,meta,start=0,end=None,guest_events=None):
             raise ValueError("render pass trace does not bracket window")
         total=Counter()
         dims=Counter()
-        groups=[]
         selected=0
         for r in rows:
             t,draws,begins,ends,barriers,broad,other,adjacent,same,changes,interrupted,valid,ns,overflow,rejected,reserved=r[:16]
             if (begins!=ends or draws>begins or broad>barriers or
                 same+changes+interrupted!=adjacent or adjacent>draws or
-                valid not in (0,1) or rejected not in (0,1) or valid+rejected>1 or
-                (valid and draws<8) or (not valid and ns) or ns>=60_000_000_000 or reserved):
+                valid or rejected or ns or reserved):
                 raise ValueError("invalid render pass counters")
             pairs=list(zip(r[16::2],r[17::2]))
             if sum(v for _,v in pairs)+overflow!=draws:
@@ -70,7 +67,6 @@ def summarize(path,origin_ns,meta,start=0,end=None,guest_events=None):
             selected+=1
             total.update(dict(zip(FIELDS,r[1:11])))
             total["dimension_overflow_draws"]+=overflow
-            total["interrupted_group_attempts"]+=rejected
             for key,count in pairs:
                 if count:
                     n=key>>56
@@ -79,7 +75,6 @@ def summarize(path,origin_ns,meta,start=0,end=None,guest_events=None):
                     if not (1<=n<=4 and w and h):
                         raise ValueError("invalid target dimensions")
                     dims[(w,h,n)]+=count
-            if valid: groups.append(ns/1e6)
         if not selected or not total["draws"] or not total["pass_begins"]:
             raise ValueError("no main draw observations in selected window")
         out.update(status="observed",records=len(rows),selected_submissions=selected,
@@ -87,10 +82,7 @@ def summarize(path,origin_ns,meta,start=0,end=None,guest_events=None):
             for (w,h,n),v in dims.most_common()],
             candidate_share_of_draws=round(100*total["same_attachment_candidates"]/total["draws"],3),
             candidate_share_of_adjacent_pairs=round(100*total["same_attachment_candidates"]/max(1,total["adjacent_pairs"]),3),
-            gpu_groups={"samples":len(groups),"draws_per_group":8,
-                        "mean_ms":round(statistics.mean(groups),5) if groups else None,
-                        "median_ms":round(statistics.median(groups),5) if groups else None,
-                        "max_ms":round(max(groups),5) if groups else None})
+            gpu_groups={"status":"disabled","samples":0})
         if type(guest_events) is int and guest_events>0:
             out["per_guest_flip_average"]={k:round(total[k]/guest_events,3)
                 for k in ("draws","pass_begins","barriers","all_commands_barriers",
