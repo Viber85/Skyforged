@@ -1,5 +1,5 @@
 {
-  "version": "0.0.98",
+  "version": "0.0.99",
   "impact": "launcher",
-  "notes": "Next SDK HTTPS helper hotfix: use system Git with clean executable and library paths, verify git-remote-https before fetch, use same Git for revision validation. Classic untouched; retry Build Next Runtime. No Classic rebuild required."
+  "notes": "Next CMake dependency fetch uses system Git wrapper with clean environment. Full configure, SDK and game build logs saved in selected lift directory. Retry Next build; Classic untouched. Exact previous CMake failure not yet confirmed."
 }
