@@ -1,5 +1,5 @@
 {
-  "version": "0.0.99",
+  "version": "0.1.0",
   "impact": "launcher",
-  "notes": "Next CMake dependency fetch uses system Git wrapper with clean environment. Full configure, SDK and game build logs saved in selected lift directory. Retry Next build; Classic untouched. Exact previous CMake failure not yet confirmed."
+  "notes": "Next compatibility: copy Classic standalone ppu_vmx.h into isolated generated source directory. Suppress Steam overlay preload in Next CMake processes. Reuse existing Next SDK build; no Classic rebuild. Full PPU/SPU compatibility and shader compiler availability remain unverified."
 }
