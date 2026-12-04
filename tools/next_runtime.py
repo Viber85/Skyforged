@@ -29,18 +29,39 @@ def route_template(source):
 #elif defined(_WIN32)
 extern "C" int  rsx_d3d12_backend_init""", 1)
 
-def git(*args):
+def host_git_environment():
+    # The portable launcher may export a Git helper path and shared-library
+    # search paths belonging to its bundled tools. Do not mix those with
+    # the system Git executable or its HTTPS transport.
     env=dict(os.environ,GIT_TERMINAL_PROMPT="0")
-    result=subprocess.run(["git","-c","http.version=HTTP/1.1",*map(str,args)],
+    for key in ("GIT_EXEC_PATH","LD_LIBRARY_PATH","LD_PRELOAD","GIT_TEMPLATE_DIR"):
+        env.pop(key,None)
+    env["PATH"]="/usr/bin:/bin:/usr/sbin:/sbin"
+    executable=shutil.which("git",path=env["PATH"])
+    if not executable:
+        raise RuntimeError("System Git not found in /usr/bin or /bin")
+    return executable,env
+
+def git(*args):
+    executable,env=host_git_environment()
+    result=subprocess.run([executable,"-c","http.version=HTTP/1.1",*map(str,args)],
                           env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
     if result.stdout:
         print(result.stdout,flush=True)
     if result.returncode:
         raise RuntimeError(f"Git {args[0]} failed ({result.returncode}): "+result.stdout[-6000:])
+    return result.stdout.strip()
+
+def check_git_https():
+    helper=Path(git("--exec-path"))/"git-remote-https"
+    if not helper.is_file() or not os.access(helper,os.X_OK):
+        raise RuntimeError("System Git HTTPS helper missing: "+str(helper))
+    print("System Git HTTPS helper: "+str(helper),flush=True)
 
 def fetch_next():
     import tempfile
     with tempfile.TemporaryDirectory(prefix="next-fetch-",dir=NEXT.parent) as temp:
+        check_git_https()
         checkout=Path(temp)/"sdk"
         checkout.mkdir()
         git("init",checkout)
@@ -78,8 +99,8 @@ def build(run,jobs):
         if not NEXT.exists():
             # A failed clone cannot leave a partial checkout at the final path.
             fetch_next()
-        head=subprocess.check_output(["git","-C",str(NEXT),"rev-parse","HEAD"],text=True).strip()
-        dirty=subprocess.check_output(["git","-C",str(NEXT),"status","--porcelain","--untracked-files=no"],text=True).strip()
+        head=git("-C",NEXT,"rev-parse","HEAD")
+        dirty=git("-C",NEXT,"status","--porcelain","--untracked-files=no")
         if head!=NEXT_PIN or dirty:
             raise ValueError("Next SDK revision mismatch or modified tracked files; Classic unchanged")
         cmake,cc,cxx=runtime_tools()
