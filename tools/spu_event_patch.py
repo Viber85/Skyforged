@@ -257,6 +257,8 @@ def prepare(upstream, port, lifecycle=False, gameplay=False, memory_accounting=F
         import rsx_vertex_patch
         replacements[rsx_perf_profile.ENGINE]=rsx_perf_profile.transform(rsx_perf_profile.ENGINE,desc.transform_engine(rsx_benchmark_patch.transform_engine(rsx_vertex_patch.transform((upstream/rsx_perf_profile.ENGINE).read_text()))))
         replacements[memo.ENGINE]=memo.transform_engine(replacements[memo.ENGINE])
+        import rsx_vertex_stage_patch as vertex_stage
+        replacements[vertex_stage.SOURCE]=vertex_stage.transform(replacements[vertex_stage.SOURCE])
         replacements[memo.VULKAN]=desc.transform_vulkan(memo.transform_vulkan(replacements[memo.VULKAN]))
         replacements[memo.GCM]=memo.transform_gcm(replacements.get(memo.GCM,(upstream/memo.GCM).read_text()))
         import rsx_single_present_patch as single
