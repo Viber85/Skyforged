@@ -8,7 +8,7 @@ PROFILE="vertex-stage-sample-v1"
 TRACE="vertex_stage_trace.bin"
 REPORT="vertex_stage_report.json"
 ROW=struct.Struct("=80Q")
-CAP=24576
+CAP=32000
 PERIOD=256
 STAGES=("array_refs","index_refs","remap","plan_init","plan_prepare","reserve_output","convert")
 FORMATS=("SNORM16","FLOAT32","HALF","UNORM8","SINT16","CMP32","UINT8")
