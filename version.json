@@ -1,5 +1,5 @@
 {
-  "version": "0.0.91",
+  "version": "0.0.92",
   "impact": "runtime",
-  "notes": "Opt-in AVX2 packed CMP32 x1 and UINT8/UNORM8 x4 stable-range conversion, exact scalar normalization, bounded reads, scalar tails. Packed SIMD A/B enables SNORM16 in both arms and packed/byte SIMD only in B. Preserve previous runtime. No Vulkan changes. Incremental optimized O1 build required."
+  "notes": "Opt-in exact vertex remap identity for increasing single-base references and dense direct indexing for compact single-base ranges. Original hash fallback unchanged; no new scratch allocation. Both A/B arms enable previous SIMD paths and Single Present batch 512, only B enables remap optimization. Preserve previous runtime. Incremental optimized O1 build required."
 }

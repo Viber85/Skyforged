@@ -5,6 +5,7 @@ import os
 # variant: (label, status filename, build directory, executable)
 RUNTIMES = {
     "optimized": ("Optimized O1", "optimized_runtime_status.json", "runtime_build_optimized", "MyGameRecomp"),
+    "optimized-pre-remap-fast": ("Previous build (pre-Remap Fast)", "optimized_pre_remap_fast_status.json", "runtime_build_optimized", "MyGameRecomp.pre-remap-fast"),
     "optimized-pre-packed-simd": ("Previous build (pre-Packed SIMD)", "optimized_pre_packed_simd_status.json", "runtime_build_optimized", "MyGameRecomp.pre-packed-simd"),
     "optimized-pre-snorm-simd": ("Previous build (pre-SNORM SIMD)", "optimized_pre_snorm_simd_status.json", "runtime_build_optimized", "MyGameRecomp.pre-snorm-simd"),
     "optimized-pre-vertex-stage": ("Previous build (pre-vertex-stage)", "optimized_pre_vertex_stage_status.json", "runtime_build_optimized", "MyGameRecomp.pre-vertex-stage"),

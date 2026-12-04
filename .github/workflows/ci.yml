@@ -169,3 +169,20 @@ jobs:
             $compiler -std=gnu17 -O1 -ffunction-sections -fdata-sections -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video tests/snorm_simd_ci.c -Wl,--gc-sections -o build/snorm_simd_ci
             build/snorm_simd_ci
           done
+
+      - name: Validate exact dense vertex remap with cumulative overlays
+        run: |
+          PYTHONPATH=tools python - <<'PY'
+          from pathlib import Path
+          import rsx_remap_fast_patch as remap
+          src=Path("local/ps3recomp")/remap.SOURCE
+          src.write_text(remap.transform(src.read_text()))
+          PY
+          for compiler in cc clang; do
+            $compiler -std=gnu17 -O1 -ffunction-sections -fdata-sections -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video tests/remap_fast_ci.c -Wl,--gc-sections -o build/remap_fast_ci
+            build/remap_fast_ci
+            for test in snorm_simd packed_simd; do
+              $compiler -std=gnu17 -O1 -ffunction-sections -fdata-sections -Ilocal/ps3recomp/include -Ilocal/ps3recomp/libs/video tests/${test}_ci.c -Wl,--gc-sections -o build/${test}_ci
+              build/${test}_ci
+            done
+          done
