@@ -36,7 +36,7 @@ PRIMARY_METRIC="guest_post_fmv_mean_fps"
 
 def arm_flags(experiment,arm):
     if experiment=="render-pass":
-        return ["--rsx-single-present-test","--rsx-gpu-timestamp-test"] + (["--rsx-render-pass-test"] if arm=="candidate" else [])
+        return ["--rsx-single-present-test"] + (["--rsx-render-pass-test"] if arm=="candidate" else [])
     if experiment=="gpu-timestamp":
         return ["--rsx-single-present-test"] + (["--rsx-gpu-timestamp-test"] if arm=="candidate" else [])
     if experiment=="single-batch":
@@ -49,7 +49,7 @@ def arm_flags(experiment,arm):
 
 def expected_mode(experiment,arm):
     if experiment=="render-pass":
-        return "rsx-render-pass-test" if arm=="candidate" else "rsx-gpu-timestamp-test"
+        return "rsx-render-pass-test" if arm=="candidate" else "rsx-single-present-test"
     if experiment=="gpu-timestamp":
         return "rsx-gpu-timestamp-test" if arm=="candidate" else "rsx-single-present-test"
     if experiment=="single-batch":
@@ -171,7 +171,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
     batch=status.get("rsx_batch",{})
     batch_diag=batch_diagnostics(batch)
     gpu=status.get("gpu_timestamp",{})
-    if experiment=="render-pass" or (experiment=="gpu-timestamp" and arm=="candidate"):
+    if experiment=="gpu-timestamp" and arm=="candidate":
         complete=complete and gpu.get("status")=="observed"
     else:
         complete=complete and not gpu
@@ -371,10 +371,10 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
         raise ValueError("Build optimized runtime from 0.0.79 before benchmark")
     if patch.get("rsx_single_present_profile")!=rsx_single_present_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.80 before benchmark")
-    if experiment in ("gpu-timestamp","render-pass") and patch.get("rsx_gpu_timestamp_profile")!=rsx_gpu_timestamp_patch.PROFILE:
+    if experiment=="gpu-timestamp" and patch.get("rsx_gpu_timestamp_profile")!=rsx_gpu_timestamp_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.83 before GPU timestamp profiling")
     if experiment=="render-pass" and patch.get("rsx_render_pass_profile")!=rsx_render_pass_patch.PROFILE:
-        raise ValueError("Build optimized runtime from 0.0.85 before render pass profiling")
+        raise ValueError("Build optimized runtime from 0.0.86 before render pass profiling")
     checkpoint = None if no_checkpoint else benchmark_checkpoint.current(run)
     checkpoint_id = checkpoint["id"] if checkpoint else None
     # Schema 3 captures the entire boot, separate from legacy anchor-relative recordings.
@@ -408,7 +408,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
         write_json(out / "autobench_report.json", summary)
     summary["experiment"] = "aa-repeatability" if experiment=="aa" else experiment+"-ab"
     summary["pairs_validated"]=[]
-    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B.","single-batch":"A/B: Single Present and synchronous color retirement in both arms; batch cap 512 in A and 1024 in B. Pipeline Memo off.","gpu-timestamp":"Diagnostic A/B: Single Present batch 512 in both arms; sampled GPU timestamps only in B. Comparison measures instrumentation overhead, not optimization gains.","render-pass":"Diagnostic A/B: Single Present batch 512 and GPU timestamps in both arms; render pass counters and eight-draw timing only in B. No pass merging. Comparison measures instrumentation overhead."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
+    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B.","single-batch":"A/B: Single Present and synchronous color retirement in both arms; batch cap 512 in A and 1024 in B. Pipeline Memo off.","gpu-timestamp":"Diagnostic A/B: Single Present batch 512 in both arms; sampled GPU timestamps only in B. Comparison measures instrumentation overhead, not optimization gains.","render-pass":"Diagnostic A/B: Single Present batch 512 in both arms; CPU-only render pass counters in B. GPU timestamp queries off in both arms. No pass merging. Comparison measures instrumentation overhead."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
     summary["benchmark_checkpoint"] = checkpoint
     summary["save_mode"] = "checkpoint" if checkpoint else "fresh"
     summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
@@ -502,7 +502,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
                             row["window_cadence"]=cadence
                             origins=benchmark_cadence.present_origins(run/row["boot_id"]/"benchmark_engine_presents.bin",row.get("benchmark_cadence_origin_ns"),*window)
                             row["engine_present_origins"]=origins
-                            if experiment=="render-pass" or (experiment=="gpu-timestamp" and row["arm"]=="candidate"):
+                            if experiment=="gpu-timestamp" and row["arm"]=="candidate":
                                 gpu_window=gpu_timestamp_report.summarize(run/row["boot_id"]/gpu_timestamp_report.TRACE,row.get("benchmark_cadence_origin_ns"),row["gpu_timestamp"]["metadata"],*window)
                                 row["gpu_timestamp_window"]=gpu_window
                                 if gpu_window["status"]!="observed":
