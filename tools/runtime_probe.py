@@ -18,6 +18,7 @@ import rsx_benchmark_patch
 import rsx_pipeline_memo_patch
 import rsx_descriptor_memo_patch
 import rsx_single_present_patch
+import rsx_affinity_patch
 import rsx_gpu_timestamp_patch
 import rsx_vertex_stage_patch
 import rsx_snorm_simd_patch
@@ -107,6 +108,9 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
     if optimized and previous and previous.get("runtime_patch",{}).get("rsx_remap_fast_profile")==rsx_remap_fast_patch.PROFILE:
         backup=build_dir/"MyGameRecomp.pre-vertex-reuse"
         backup_status=run/"optimized_pre_vertex_reuse_status.json"
+    if optimized and previous and previous.get("runtime_patch",{}).get("rsx_vertex_reuse_profile")==rsx_vertex_reuse_patch.PROFILE:
+        backup=build_dir/"MyGameRecomp.pre-rsx-affinity"
+        backup_status=run/"optimized_pre_rsx_affinity_status.json"
     # A missing tool must not overwrite the last linked runtime's status.
     cmake, cc, cxx = runtime_tools()
     try:
@@ -118,7 +122,7 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and ((not previous.get("runtime_patch",{}).get("rsx_render_pass_profile") and not previous.get("runtime_patch",{}).get("rsx_vertex_reuse_profile")) if optimized else not previous.get("runtime_patch")):
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and ((not previous.get("runtime_patch",{}).get("rsx_render_pass_profile") and not previous.get("runtime_patch",{}).get("rsx_affinity_profile")) if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
@@ -143,6 +147,8 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
                 report["runtime_patch"]["rsx_descriptor_memo_profile"] = rsx_descriptor_memo_patch.PROFILE
                 report["runtime_patch"]["benchmark_present_origin_profile"] = rsx_descriptor_memo_patch.PRESENT_PROFILE
                 rsx_single_present_patch.prepare(port)
+                rsx_affinity_patch.prepare(port)
+                report["runtime_patch"]["rsx_affinity_profile"] = rsx_affinity_patch.PROFILE
                 report["runtime_patch"]["rsx_single_present_profile"] = rsx_single_present_patch.PROFILE
                 report["runtime_patch"]["rsx_gpu_timestamp_profile"] = rsx_gpu_timestamp_patch.PROFILE
                 report["runtime_patch"]["rsx_vertex_stage_profile"] = rsx_vertex_stage_patch.PROFILE
