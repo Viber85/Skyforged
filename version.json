@@ -1,5 +1,5 @@
 {
-  "version": "0.0.96",
+  "version": "0.0.97",
   "impact": "launcher",
-  "notes": "Next Runtime experimental compatibility build using pinned Soulbrandt ps3recomp 20ad996. Separate SDK, port, generated source copies and build directory. Classic runtime untouched. Build > Build Next Runtime (experimental). This stage compiles and links only; no Next gameplay launch or benchmark yet. No Classic rebuild required."
+  "notes": "Next SDK fetch hotfix: fetch only the pinned commit with depth 1, HTTP/1.1 and three attempts; preserve exact Git diagnostics and atomic checkout. Classic untouched. Retry Build Next Runtime. No Classic rebuild required."
 }
