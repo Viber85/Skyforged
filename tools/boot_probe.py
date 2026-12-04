@@ -210,13 +210,7 @@ def frame_summary(path):
             "total_pixels": w*h, "all_black": nonblack == 0}
 
 
-def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False, checkpoint_id=None, full_boot_input=False, vertex_worker=False, pipeline_memo=False, descriptor_memo=False, single_present=False, gpu_timestamp=False, vertex_stage=False, snorm_simd=False, packed_simd=False, remap_fast=False, vertex_reuse=False):
-    if checkpoint_id is not None and mode != 'boot-assets':
-        raise ValueError('Benchmark checkpoint requires a timed asset boot')
-    # Only the explicitly selected combination of single present and pipeline memo
-    # may overlap; all other renderer experiments remain mutually exclusive.
-    if sum(bool(x) for x in (inflight,vertex_fast,vertex_worker,descriptor_memo, pipeline_memo or single_present))>1 or (single_present and pipeline_memo and not full_boot_input):
-        raise ValueError('Choose one experimental renderer path')
+def validate_vertex_experiments(vertex_reuse, remap_fast, packed_simd, snorm_simd, vertex_stage, gpu_timestamp, single_present, full_boot_input, batch_1024, pipeline_memo, descriptor_memo, vertex_worker, vertex_fast, inflight, direct_present, present_thread, snapshot_batch, texture_retire, fast_discovery):
     if vertex_reuse and not remap_fast:
         raise ValueError("Vertex Reuse requires cumulative SIMD and Remap Fast baseline")
     if remap_fast and not packed_simd:
@@ -229,6 +223,16 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         raise ValueError('Vertex stage profiling requires isolated Single Present batch 512; GPU queries off')
     if gpu_timestamp and (not single_present or not full_boot_input or any((batch_1024,pipeline_memo,descriptor_memo,vertex_worker,vertex_fast,inflight,direct_present,present_thread,snapshot_batch,texture_retire,fast_discovery))):
         raise ValueError('GPU timestamp profiling requires isolated Single Present batch 512 benchmark')
+
+
+def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=None, variant='baseline', detailed=False, crash_debug=False, real_admission=False, quiet_stall=False, dma_source=False, performance_test=False, low_latency=False, timeline_test=False, rsx_batch=False, direct_present=False, present_thread=False, batch_1024=False, snapshot_batch=False, color_init=False, texture_retire=False, fast_discovery=False, rsx_profiler=False, color_retire=False, vertex_fast=False, auto_confirm=False, menu_sequence=None, learn_menu=False, inflight=False, checkpoint_id=None, full_boot_input=False, vertex_worker=False, pipeline_memo=False, descriptor_memo=False, single_present=False, gpu_timestamp=False, vertex_stage=False, snorm_simd=False, packed_simd=False, remap_fast=False, vertex_reuse=False):
+    if checkpoint_id is not None and mode != 'boot-assets':
+        raise ValueError('Benchmark checkpoint requires a timed asset boot')
+    # Only the explicitly selected combination of single present and pipeline memo
+    # may overlap; all other renderer experiments remain mutually exclusive.
+    if sum(bool(x) for x in (inflight,vertex_fast,vertex_worker,descriptor_memo, pipeline_memo or single_present))>1 or (single_present and pipeline_memo and not full_boot_input):
+        raise ValueError('Choose one experimental renderer path')
+    validate_vertex_experiments(vertex_reuse, remap_fast, packed_simd, snorm_simd, vertex_stage, gpu_timestamp, single_present, full_boot_input, batch_1024, pipeline_memo, descriptor_memo, vertex_worker, vertex_fast, inflight, direct_present, present_thread, snapshot_batch, texture_retire, fast_discovery)
     single_batch=bool(single_present and batch_1024 and full_boot_input and not pipeline_memo)
     if single_present and batch_1024 and not single_batch:
         raise ValueError('Batch 1024 with Single Present requires its isolated full-boot benchmark')
