@@ -96,7 +96,9 @@ def runtime_probe(run, upstream, build, policy=False, optimized=False, jobs=1, e
         if policy:
             # Preserve the last known pre-overlay executable, without replacing
             # it on retries. The separate baseline remains untouched.
-            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (previous.get("runtime_patch",{}).get("rsx_render_pass_profile") != rsx_render_pass_patch.PROFILE if optimized else not previous.get("runtime_patch")):
+            # Do not archive the known-regressed 0.0.85 runtime under the
+            # pre-render-pass name. Keep the existing 0.0.84 fallback intact.
+            if binary.is_file() and previous and previous.get("linked") and not backup.exists() and (not previous.get("runtime_patch",{}).get("rsx_render_pass_profile") if optimized else not previous.get("runtime_patch")):
                 tmp = backup.with_suffix(".tmp")
                 shutil.copy2(binary, tmp)
                 os.replace(tmp, backup)
