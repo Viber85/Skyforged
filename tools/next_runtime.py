@@ -42,11 +42,19 @@ def build(run,jobs):
         temp.write_text(json.dumps(report,indent=2)+"\n")
         temp.replace(report_path)
     try:
+        for p in (port,build_dir,NEXT,report_path):
+            if p.is_symlink():
+                raise ValueError("Unexpected symlink in Next paths")
         save()
         progress(0,4,"Fetch isolated Next SDK")
         if not NEXT.exists():
-            git("clone","--no-checkout",NEXT_URL,NEXT)
-            git("-C",NEXT,"checkout","--detach",NEXT_PIN)
+            # A failed clone cannot leave a partial checkout at the final path.
+            import tempfile
+            with tempfile.TemporaryDirectory(prefix="next-fetch-",dir=NEXT.parent) as temp:
+                checkout=Path(temp)/"sdk"
+                git("clone","--no-checkout",NEXT_URL,checkout)
+                git("-C",checkout,"checkout","--detach",NEXT_PIN)
+                checkout.rename(NEXT)
         head=subprocess.check_output(["git","-C",str(NEXT),"rev-parse","HEAD"],text=True).strip()
         dirty=subprocess.check_output(["git","-C",str(NEXT),"status","--porcelain","--untracked-files=no"],text=True).strip()
         if head!=NEXT_PIN or dirty:
@@ -61,6 +69,10 @@ def build(run,jobs):
         for source,dest in ((run/"generated",port/"generated"),(run/"spu_policy_candidate",port/"spu")):
             if not source.is_dir():
                 raise ValueError("Existing Classic generated PPU and SPU policy sources required")
+            if any(p.is_symlink() for p in source.rglob("*")):
+                raise ValueError("Unexpected symlink in generated source tree")
+            if dest.exists() and any(p.is_symlink() for p in (dest,*dest.rglob("*"))):
+                raise ValueError("Unexpected symlink in Next source tree")
             shutil.copytree(source,dest,dirs_exist_ok=True)
         progress(1,4,"Configure Next Vulkan HAL")
         args=[cmake,"-S",str(port),"-B",str(build_dir),
