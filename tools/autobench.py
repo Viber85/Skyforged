@@ -19,6 +19,7 @@ import benchmark_cadence
 import rsx_pipeline_memo_patch
 import rsx_descriptor_memo_patch
 import rsx_single_present_patch
+import rsx_affinity_patch
 import rsx_gpu_timestamp_patch
 import gpu_timestamp_report
 import rsx_vertex_stage_patch
@@ -35,11 +36,12 @@ from startup_confirm import MAX_COMMANDS, MAX_OFFSET
 TOOLS = Path(__file__).resolve().parent
 MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-color-retire-test"}
 WINDOW = (100, 120)
-EXPERIMENTS=("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present","single-pipeline","single-batch","gpu-timestamp","vertex-stage","snorm-simd","packed-simd","remap-fast","vertex-reuse")
+EXPERIMENTS=("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present","single-pipeline","single-batch","gpu-timestamp","vertex-stage","snorm-simd","packed-simd","remap-fast","vertex-reuse","affinity")
 PRIMARY_METRIC="guest_post_fmv_mean_fps"
 
 # Cumulative experiments share a control profile; the final flag is candidate-only.
 CUMULATIVE_FLAGS = {
+    "affinity": ("single-present", "snorm-simd", "packed-simd", "remap-fast", "affinity"),
     "vertex-reuse": ("single-present", "snorm-simd", "packed-simd", "remap-fast", "vertex-reuse"),
     "remap-fast": ("single-present", "snorm-simd", "packed-simd", "remap-fast"),
     "packed-simd": ("single-present", "snorm-simd", "packed-simd"),
@@ -176,7 +178,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
     else:
         complete=complete and not desc.get("hits") and not desc.get("misses")
     single=status.get("single_present",{})
-    if experiment in ("single-pipeline","single-batch","gpu-timestamp","vertex-stage","snorm-simd","packed-simd","remap-fast","vertex-reuse") or (experiment=="single-present" and arm=="candidate"):
+    if experiment in ("single-pipeline","single-batch","gpu-timestamp","vertex-stage","snorm-simd","packed-simd","remap-fast","vertex-reuse","affinity") or (experiment=="single-present" and arm=="candidate"):
         complete=complete and single.get("observed") is True and number(single.get("pending")) and number(single.get("counter")) and (single["pending"]+single["counter"])>0
     else:
         complete=complete and not single.get("observed")
@@ -188,20 +190,25 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
     else:
         complete=complete and not gpu
     snorm=status.get("snorm_simd",{})
-    if experiment in ("packed-simd","remap-fast","vertex-reuse") or (experiment=="snorm-simd" and arm=="candidate"):
+    if experiment in ("packed-simd","remap-fast","vertex-reuse","affinity") or (experiment=="snorm-simd" and arm=="candidate"):
         complete=complete and snorm.get("enabled") is True and snorm.get("observed") is True and (snorm.get("v2",0)+snorm.get("v4",0)>0)
     else:
         complete=complete and not snorm
     packed=status.get("packed_simd",{})
-    if experiment in ("remap-fast","vertex-reuse") or (experiment=="packed-simd" and arm=="candidate"):
+    if experiment in ("remap-fast","vertex-reuse","affinity") or (experiment=="packed-simd" and arm=="candidate"):
         complete=complete and packed.get("enabled") is True and packed.get("observed") is True and all(packed.get(k,0)>0 for k in ("cmp","uint","unorm"))
     else:
         complete=complete and not packed
     remap=status.get("remap_fast",{})
-    if experiment=="vertex-reuse" or (experiment=="remap-fast" and arm=="candidate"):
+    if experiment in ("vertex-reuse","affinity") or (experiment=="remap-fast" and arm=="candidate"):
         complete=complete and remap.get("enabled") is True and remap.get("observed") is True and (remap.get("identity",0)+remap.get("dense",0)>0)
     else:
         complete=complete and not remap
+    affinity=status.get("rsx_affinity",{})
+    if experiment=="affinity" and arm=="candidate":
+        complete=complete and affinity.get("verified") is True and affinity.get("before",0)>1 and affinity.get("cpu")==affinity.get("requested_cpu")
+    else:
+        complete=complete and not affinity
     reuse=status.get("vertex_reuse",{})
     if experiment=="vertex-reuse" and arm=="candidate":
         complete=complete and reuse.get("enabled") is True and reuse.get("observed") is True and (reuse.get("hit",0)+reuse.get("miss",0)>0)
@@ -212,7 +219,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
         complete=complete and vertex_stage.get("status")=="observed"
     else:
         complete=complete and not vertex_stage
-    if experiment in ("gpu-timestamp","vertex-stage","snorm-simd","packed-simd","remap-fast","vertex-reuse"):
+    if experiment in ("gpu-timestamp","vertex-stage","snorm-simd","packed-simd","remap-fast","vertex-reuse","affinity"):
         complete=complete and valid_batch_profile(batch,batch_diag,512)
     if experiment=="single-batch":
         complete=complete and valid_batch_profile(batch,batch_diag,1024 if arm=="candidate" else 512)
@@ -251,7 +258,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
         for field in ("calls","mean_cpu_us","mean_wall_us"):
             metrics[key+"_"+field]=stage_metric(key,field)
     return {"arm": arm, "boot_id": folder.name, "complete": complete,
-            "texture_hash_diagnostics":texture_stages,"batch_diagnostics":batch_diag,"gpu_timestamp":gpu,"vertex_stage":vertex_stage,"snorm_simd":snorm,"packed_simd":packed,"remap_fast":remap,"vertex_reuse":reuse,
+            "texture_hash_diagnostics":texture_stages,"batch_diagnostics":batch_diag,"gpu_timestamp":gpu,"vertex_stage":vertex_stage,"snorm_simd":snorm,"packed_simd":packed,"remap_fast":remap,"vertex_reuse":reuse,"rsx_affinity":affinity,
             "return_code": rc, "shutdown_reason": status.get("shutdown_reason"),
             "elapsed_seconds": elapsed, "fps_window_samples": len(samples),
             "display_observed": display_observed, "swapchain_observed": bool(status.get("swapchain")),
@@ -405,13 +412,15 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
         raise ValueError("Build optimized runtime from 0.0.80 before benchmark")
     if experiment=="gpu-timestamp" and patch.get("rsx_gpu_timestamp_profile")!=rsx_gpu_timestamp_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.83 before GPU timestamp profiling")
+    if experiment=="affinity" and patch.get("rsx_affinity_profile")!=rsx_affinity_patch.PROFILE:
+        raise ValueError("Build optimized runtime from 0.0.95 before RSX affinity")
     if experiment=="vertex-reuse" and patch.get("rsx_vertex_reuse_profile")!=rsx_vertex_reuse_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.93 before Vertex Reuse")
-    if experiment in ("remap-fast","vertex-reuse") and patch.get("rsx_remap_fast_profile")!=rsx_remap_fast_patch.PROFILE:
+    if experiment in ("remap-fast","vertex-reuse","affinity") and patch.get("rsx_remap_fast_profile")!=rsx_remap_fast_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.92 before Remap Fast")
-    if experiment in ("packed-simd","remap-fast","vertex-reuse") and patch.get("rsx_packed_simd_profile")!=rsx_packed_simd_patch.PROFILE:
+    if experiment in ("packed-simd","remap-fast","vertex-reuse","affinity") and patch.get("rsx_packed_simd_profile")!=rsx_packed_simd_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.91 before Packed SIMD")
-    if experiment in ("snorm-simd","packed-simd","remap-fast","vertex-reuse") and patch.get("rsx_snorm_simd_profile")!=rsx_snorm_simd_patch.PROFILE:
+    if experiment in ("snorm-simd","packed-simd","remap-fast","vertex-reuse","affinity") and patch.get("rsx_snorm_simd_profile")!=rsx_snorm_simd_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.90 before SNORM SIMD")
     if experiment=="vertex-stage" and patch.get("rsx_vertex_stage_profile")!=rsx_vertex_stage_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.88 before vertex stage profiling")
@@ -450,7 +459,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
     summary["fmv_skip_policy"]="confirmed-bink-start-v1"
     summary["note"]+=" During replay, both arms may receive extra Start presses while both Bink threads are observed active. Extra admissions are separate from recorded commands; total input streams may differ. No in-engine scene detection."
     summary["pairs_validated"]=[]
-    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B.","single-batch":"A/B: Single Present and synchronous color retirement in both arms; batch cap 512 in A and 1024 in B. Pipeline Memo off.","gpu-timestamp":"Diagnostic A/B: Single Present batch 512 in both arms; sampled GPU timestamps only in B. Comparison measures instrumentation overhead, not optimization gains.","vertex-stage":"Diagnostic A/B: Single Present batch 512 in both arms; sampled CPU vertex stages and format observations only in B. GPU timestamp queries off. No geometry changes.","snorm-simd":"A/B: exact AVX2 SNORM16 x2/x4 stable-range conversion only in B; both Single Present batch 512, no vertex or GPU stage diagnostics.","packed-simd":"A/B: SNORM16 AVX2 in both arms, CMP32 x1 and UINT8/UNORM8 x4 AVX2 only in B. Single Present batch 512 in both; no vertex or GPU stage diagnostics.","remap-fast":"A/B: all previous SIMD paths, Single Present batch 512 in both. Only B enables exact single-base identity and dense direct remap, with original hash fallback.","vertex-reuse":"A/B: all previous SIMD paths and Remap Fast, Single Present batch 512 in both. Only B enables bounded exact-byte CPU vertex reuse."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
+    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B.","single-batch":"A/B: Single Present and synchronous color retirement in both arms; batch cap 512 in A and 1024 in B. Pipeline Memo off.","gpu-timestamp":"Diagnostic A/B: Single Present batch 512 in both arms; sampled GPU timestamps only in B. Comparison measures instrumentation overhead, not optimization gains.","vertex-stage":"Diagnostic A/B: Single Present batch 512 in both arms; sampled CPU vertex stages and format observations only in B. GPU timestamp queries off. No geometry changes.","snorm-simd":"A/B: exact AVX2 SNORM16 x2/x4 stable-range conversion only in B; both Single Present batch 512, no vertex or GPU stage diagnostics.","packed-simd":"A/B: SNORM16 AVX2 in both arms, CMP32 x1 and UINT8/UNORM8 x4 AVX2 only in B. Single Present batch 512 in both; no vertex or GPU stage diagnostics.","remap-fast":"A/B: all previous SIMD paths, Single Present batch 512 in both. Only B enables exact single-base identity and dense direct remap, with original hash fallback.","affinity":"A/B: Single Present batch 512, SIMD and Remap Fast in both arms. Only B pins host frame-clock to one allowed logical CPU; no exclusive core reservation.", "vertex-reuse":"A/B: all previous SIMD paths and Remap Fast, Single Present batch 512 in both. Only B enables bounded exact-byte CPU vertex reuse."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
     summary["benchmark_checkpoint"] = checkpoint
     summary["save_mode"] = "checkpoint" if checkpoint else "fresh"
     summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
