@@ -94,6 +94,7 @@ class Window(QMainWindow):
         self.button(p,"Run repeated A/A (6 boots)","autobench-repeat")
         self.button(p,"Run single present A/B (2 boots)","autobench-single-present")
         self.button(p,"Confirm single present A/B (6 boots)","autobench-single-repeat")
+        self.button(p,"Run RSX Core Affinity A/B (2 boots)","autobench-affinity")
         self.button(p,"Run Vertex Reuse A/B (2 boots)","autobench-vertex-reuse")
         self.button(p,"Run Remap Fast A/B (2 boots)","autobench-remap-fast")
         self.button(p,"Run Packed SIMD A/B (2 boots)","autobench-packed-simd")
