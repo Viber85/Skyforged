@@ -1,5 +1,5 @@
 {
-  "version": "0.0.93",
-  "impact": "runtime",
-  "notes": "Opt-in two-entry bounded exact-byte CPU vertex reuse. Stable ordinary attributes only; byte-verified source snapshots, full reference order, decoding metadata and disabled defaults. Both arms enable previous SIMD and Remap Fast, Single Present batch 512; only B enables reuse. Preserve previous runtime. Incremental optimized O1 build required."
+  "version": "0.0.94",
+  "impact": "launcher",
+  "notes": "Launcher-only refactor: desktop page construction, benchmark action routing, cumulative AutoBench flags and Boot Probe vertex compatibility checks. Regression coverage for all 26 benchmark arms. Existing runtime and local builds unchanged; no O1 rebuild required if already built for 0.0.93."
 }
