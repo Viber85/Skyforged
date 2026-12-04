@@ -1,0 +1,96 @@
+"""Isolated Next SDK compatibility build; never modifies Classic sources or binaries."""
+import argparse
+import json
+import shutil
+import subprocess
+from pathlib import Path
+from validate_build import completed_run
+from portable_tools import runtime_tools
+from fast_build import choose
+from progress import progress
+
+NEXT_URL = "https://github.com/JonathanDC64/ps3recomp.git"
+NEXT_PIN = "20ad9960434a2b7863d3addb982b9a8f14009ed8"
+ROOT = Path(__file__).resolve().parents[1]
+NEXT = ROOT / "local" / "ps3recomp-next"
+
+def route_template(source):
+    anchor = "#if defined(_WIN32)\nextern \"C\" int  rsx_d3d12_backend_init"
+    if source.count(anchor) != 1:
+        raise ValueError("Unexpected Next template renderer selection")
+    return source.replace(anchor, """#if defined(__linux__) && defined(PS3RECOMP_RSX_HAL_VULKAN)
+#include "rsx_out.h"
+#  define rsx_backend_init rsx_out_backend_init
+#  define rsx_backend_present rsx_out_backend_present
+#  define rsx_backend_pump rsx_out_backend_pump_messages
+#  define RSX_BACKEND_NAME "Next Vulkan HAL"
+#elif defined(_WIN32)
+extern "C" int  rsx_d3d12_backend_init""", 1)
+
+def git(*args):
+    subprocess.run(["git", *map(str,args)], check=True)
+
+def build(run,jobs):
+    run=completed_run(run)
+    report_path=run/"next_runtime_status.json"
+    build_dir=run/"runtime_build_next"
+    port=run/"runtime_port_next"
+    report=dict(revision=NEXT_PIN,variant="next",configured=False,linked=False,
+                execution_verified=False,result="started")
+    def save():
+        temp=report_path.with_suffix(".tmp")
+        temp.write_text(json.dumps(report,indent=2)+"\n")
+        temp.replace(report_path)
+    try:
+        save()
+        progress(0,4,"Fetch isolated Next SDK")
+        if not NEXT.exists():
+            git("clone","--no-checkout",NEXT_URL,NEXT)
+            git("-C",NEXT,"checkout","--detach",NEXT_PIN)
+        head=subprocess.check_output(["git","-C",str(NEXT),"rev-parse","HEAD"],text=True).strip()
+        dirty=subprocess.check_output(["git","-C",str(NEXT),"status","--porcelain","--untracked-files=no"],text=True).strip()
+        if head!=NEXT_PIN or dirty:
+            raise ValueError("Next SDK revision mismatch or modified tracked files; Classic unchanged")
+        cmake,cc,cxx=runtime_tools()
+        if not port.exists():
+            shutil.copytree(NEXT/"templates/project",port)
+        original=(NEXT/"templates/project/main.cpp").read_text()
+        (port/"main.cpp").write_text(route_template(original))
+        # Copy generated game code so even an unexpected custom build step cannot
+        # modify the Classic lift. Refresh only files inside Next-owned trees.
+        for source,dest in ((run/"generated",port/"generated"),(run/"spu_policy_candidate",port/"spu")):
+            if not source.is_dir():
+                raise ValueError("Existing Classic generated PPU and SPU policy sources required")
+            shutil.copytree(source,dest,dirs_exist_ok=True)
+        progress(1,4,"Configure Next Vulkan HAL")
+        args=[cmake,"-S",str(port),"-B",str(build_dir),
+              "-DCMAKE_C_COMPILER="+cc,"-DCMAKE_CXX_COMPILER="+cxx,
+              "-DPS3RECOMP_DIR="+str(NEXT),"-DRECOMP_DIR="+str(port/"generated"),
+              "-DSPU_DIR="+str(port/"spu"),"-DPORT_ENABLE_SPU=ON",
+              "-DPS3RECOMP_RSX_HAL=ON","-DPS3RECOMP_RSX_HAL_VULKAN=ON",
+              "-DPS3RECOMP_RSX_HAL_SPV=ON","-DPS3RECOMP_BUILD_TESTS=OFF",
+              "-DCMAKE_BUILD_TYPE=Debug","-DCMAKE_C_FLAGS_DEBUG=-O1 -g0",
+              "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -g0"]
+        subprocess.run(args,check=True)
+        report["configured"]=True
+        progress(2,4,"Compile Next SDK")
+        subprocess.run([cmake,"--build",str(build_dir),"--parallel",str(choose(jobs)["runtime_jobs"]),"--target","ps3recomp_runtime"],check=True)
+        progress(3,4,"Check PPU/SPU compatibility and link Next")
+        subprocess.run([cmake,"--build",str(build_dir),"--parallel",str(choose(jobs)["ppu_jobs"]),"--target","MyGameRecomp"],check=True)
+        report["linked"]=(build_dir/"MyGameRecomp").is_file()
+        if not report["linked"]:
+            raise RuntimeError("Next executable missing")
+        report["result"]="completed"
+        progress(4,4,"Next compatibility build complete; gameplay not tested")
+    except Exception as error:
+        report.update(result="failed",error=str(error))
+        raise
+    finally:
+        save()
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run",type=Path)
+    parser.add_argument("--jobs",type=int,choices=[1,2,4,8,12],default=2)
+    args=parser.parse_args()
+    build(args.run,args.jobs)
