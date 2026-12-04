@@ -22,6 +22,7 @@ jobs:
           sudo apt-get install -y libsdl2-dev libvulkan-dev pkg-config
           c++ -std=c++17 -O0 tools/graphics_probe.cpp -o build/graphics_probe $(pkg-config --cflags --libs sdl2 vulkan)
           python -m compileall -q tools
+          python -m unittest discover -s tests -p test_next_runtime.py
 
       - name: Checkout pinned renderer for overlay verification
         uses: actions/checkout@v4
