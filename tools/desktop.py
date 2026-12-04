@@ -67,6 +67,7 @@ class Window(QMainWindow):
     def _build_build_page(self):
         p=self.pages["Build"]
         self.button(p,"Build optimized runtime (O1)","optimized-build")
+        self.button(p,"Build Next Runtime (experimental)","next-build")
         self.build_panel=BuildPanel(); p.addWidget(self.build_panel)
         self.build_summary=QLabel("No optimized build started in this session."); self.build_summary.setWordWrap(True); p.addWidget(self.build_summary)
         self.button(p,"Open results","open")
