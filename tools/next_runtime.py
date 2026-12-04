@@ -1,6 +1,8 @@
 """Isolated Next SDK compatibility build; never modifies Classic sources or binaries."""
 import argparse
 import json
+import os
+import time
 import shutil
 import subprocess
 from pathlib import Path
@@ -28,7 +30,33 @@ def route_template(source):
 extern "C" int  rsx_d3d12_backend_init""", 1)
 
 def git(*args):
-    subprocess.run(["git", *map(str,args)], check=True)
+    env=dict(os.environ,GIT_TERMINAL_PROMPT="0")
+    result=subprocess.run(["git","-c","http.version=HTTP/1.1",*map(str,args)],
+                          env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+    if result.stdout:
+        print(result.stdout,flush=True)
+    if result.returncode:
+        raise RuntimeError(f"Git {args[0]} failed ({result.returncode}): "+result.stdout[-6000:])
+
+def fetch_next():
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix="next-fetch-",dir=NEXT.parent) as temp:
+        checkout=Path(temp)/"sdk"
+        checkout.mkdir()
+        git("init",checkout)
+        git("-C",checkout,"remote","add","origin",NEXT_URL)
+        for attempt in range(3):
+            try:
+                git("-C",checkout,"fetch","--depth=1","--no-tags","origin",NEXT_PIN)
+                break
+            except RuntimeError as error:
+                if attempt==2:
+                    raise
+                print(f"Next SDK fetch attempt {attempt+1} failed; retrying: {error}",flush=True)
+                time.sleep(2*(attempt+1))
+        git("-C",checkout,"checkout","--detach",NEXT_PIN)
+        checkout.rename(NEXT)
+
 
 def build(run,jobs):
     run=completed_run(run)
@@ -49,12 +77,7 @@ def build(run,jobs):
         progress(0,4,"Fetch isolated Next SDK")
         if not NEXT.exists():
             # A failed clone cannot leave a partial checkout at the final path.
-            import tempfile
-            with tempfile.TemporaryDirectory(prefix="next-fetch-",dir=NEXT.parent) as temp:
-                checkout=Path(temp)/"sdk"
-                git("clone","--no-checkout",NEXT_URL,checkout)
-                git("-C",checkout,"checkout","--detach",NEXT_PIN)
-                checkout.rename(NEXT)
+            fetch_next()
         head=subprocess.check_output(["git","-C",str(NEXT),"rev-parse","HEAD"],text=True).strip()
         dirty=subprocess.check_output(["git","-C",str(NEXT),"status","--porcelain","--untracked-files=no"],text=True).strip()
         if head!=NEXT_PIN or dirty:
