@@ -23,6 +23,7 @@ class AutoBenchTests(unittest.TestCase):
             "snorm-simd": ("single-present", "single-present snorm-simd", "snorm-simd"),
             "packed-simd": ("single-present snorm-simd", "single-present snorm-simd packed-simd", "packed-simd"),
             "remap-fast": ("single-present snorm-simd packed-simd", "single-present snorm-simd packed-simd remap-fast", "remap-fast"),
+            "affinity": ("single-present snorm-simd packed-simd remap-fast", "single-present snorm-simd packed-simd remap-fast affinity", "affinity"),
             "vertex-reuse": ("single-present snorm-simd packed-simd remap-fast", "single-present snorm-simd packed-simd remap-fast vertex-reuse", "vertex-reuse"),
         }
         self.assertEqual(set(cases), set(bench.EXPERIMENTS))
