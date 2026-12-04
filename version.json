@@ -1,5 +1,5 @@
 {
-  "version": "0.0.97",
+  "version": "0.0.98",
   "impact": "launcher",
-  "notes": "Next SDK fetch hotfix: fetch only the pinned commit with depth 1, HTTP/1.1 and three attempts; preserve exact Git diagnostics and atomic checkout. Classic untouched. Retry Build Next Runtime. No Classic rebuild required."
+  "notes": "Next SDK HTTPS helper hotfix: use system Git with clean executable and library paths, verify git-remote-https before fetch, use same Git for revision validation. Classic untouched; retry Build Next Runtime. No Classic rebuild required."
 }
