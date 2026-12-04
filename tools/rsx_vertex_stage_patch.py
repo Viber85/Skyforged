@@ -82,7 +82,7 @@ static void sky_vprof_finish(const rsx_vertex_layout_plan* layout,int immediate)
             rsx_vertex_freq_plain(a->desc.frequency,(dc.fetch_plan.divider_mask>>attr)&1u))
             ++row[50+bin];
     }
-    if (sky_vprof.written>=24576ull || fwrite(row,sizeof row,1,sky_vprof.file)!=1) {
+    if (sky_vprof.written>=32000ull || fwrite(row,sizeof row,1,sky_vprof.file)!=1) {
         sky_vprof_fail("trace capped or write failed"); return;
     }
     ++sky_vprof.written;
