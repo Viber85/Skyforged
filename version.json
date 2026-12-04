@@ -1,5 +1,5 @@
 {
-  "version": "0.0.94",
-  "impact": "launcher",
-  "notes": "Launcher-only refactor: desktop page construction, benchmark action routing, cumulative AutoBench flags and Boot Probe vertex compatibility checks. Regression coverage for all 26 benchmark arms. Existing runtime and local builds unchanged; no O1 rebuild required if already built for 0.0.93."
+  "version": "0.0.95",
+  "impact": "runtime",
+  "notes": "Experimental RSX Core Affinity A/B. Both arms use Single Present, batch 512, SNORM/Packed SIMD and Remap Fast; Vertex Reuse off. Only B pins the host frame-clock thread to one allowed logical CPU, selected by advertised maximum frequency, with verified affinity mask in logs. No exclusive core reservation. Preserve pre-affinity runtime. Incremental optimized O1 build required; benchmark fresh boot 300s X11."
 }
