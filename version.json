@@ -1,5 +1,5 @@
 {
-  "version": "0.0.87",
+  "version": "0.0.88",
   "impact": "runtime",
-  "notes": "Full rollback of 0.0.85/86 render-pass instrumentation to the exact renderer source composition of known-working 0.0.84. Remove render-pass test, extra hooks, query changes and associated tests/UI. Preserve pre-render-pass 0.0.84 backup and input recordings; do not archive regressed runtime as fallback. Use backup immediately or incrementally rebuild. No new renderer experiments until black-screen diagnostics are available."
+  "notes": "CPU-only sampled Vertex Stage Profiler. Keep 0.0.87 Vulkan backend unchanged. Diagnostic A/B uses Single Present and batch 512 in both arms; only B captures vertex stage timings and declared attribute format distributions. No geometry changes, SIMD, additional GPU queries, workers or caches. Incremental optimized O1 build required; preserve pre-vertex-stage and pre-render-pass backups and existing input recordings. Verify Real SPURS visual output before benchmarking."
 }
