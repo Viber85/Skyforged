@@ -34,6 +34,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_rsx_inflight_patch.py
           python -m unittest discover -s tests -p test_autobench.py
+          python -m unittest discover -s tests -p test_rsx_affinity.py
           PYTHONPATH=tools python - <<'PY'
           from pathlib import Path
           import rsx_flush_patch as flush
