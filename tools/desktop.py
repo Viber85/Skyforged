@@ -161,7 +161,7 @@ class Window(QMainWindow):
         if a=="update-install" and QMessageBox.question(self,"Update","Install the checked update and restart?")!=QMessageBox.Yes:return
         if a in ("update-install","update-check","open"): self.post(a);return
         values={k:(w.text() if isinstance(w,QLineEdit) else w.currentData()) for k,w in self.fields.items()}
-        if a in UNTIMED_FALLBACK_DETAILS:
+        if a in ("launch-game", "boot-empty") and values.get("detailed") in UNTIMED_FALLBACK_DETAILS:
             values["detailed"]="spurs"
             QMessageBox.information(self,"Skyforged","Timed diagnostic capture requires Boot test with assets. Using real SPURS without timed capture for this run.")
         if a in TIMED_DIAGNOSTICS:
