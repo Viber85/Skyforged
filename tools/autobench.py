@@ -22,6 +22,7 @@ import rsx_single_present_patch
 import rsx_gpu_timestamp_patch
 import gpu_timestamp_report
 import rsx_vertex_stage_patch
+import rsx_snorm_simd_patch
 import vertex_stage_report
 import rsx_benchmark_patch
 import re
@@ -31,10 +32,12 @@ from startup_confirm import MAX_COMMANDS, MAX_OFFSET
 TOOLS = Path(__file__).resolve().parent
 MODES = {"control": "--rsx-color-retire-test", "candidate": "--rsx-color-retire-test"}
 WINDOW = (100, 120)
-EXPERIMENTS=("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present","single-pipeline","single-batch","gpu-timestamp","vertex-stage")
+EXPERIMENTS=("aa","vertex-worker","pipeline-memo","descriptor-memo","single-present","single-pipeline","single-batch","gpu-timestamp","vertex-stage","snorm-simd")
 PRIMARY_METRIC="guest_post_fmv_mean_fps"
 
 def arm_flags(experiment,arm):
+    if experiment=="snorm-simd":
+        return ["--rsx-single-present-test"] + (["--rsx-snorm-simd-test"] if arm=="candidate" else [])
     if experiment=="vertex-stage":
         return ["--rsx-single-present-test"] + (["--rsx-vertex-stage-test"] if arm=="candidate" else [])
     if experiment=="gpu-timestamp":
@@ -48,6 +51,8 @@ def arm_flags(experiment,arm):
     return [flags.get(experiment,MODES[arm]) if arm=="candidate" else MODES[arm]]
 
 def expected_mode(experiment,arm):
+    if experiment=="snorm-simd":
+        return "rsx-snorm-simd-test" if arm=="candidate" else "rsx-single-present-test"
     if experiment=="vertex-stage":
         return "rsx-vertex-stage-test" if arm=="candidate" else "rsx-single-present-test"
     if experiment=="gpu-timestamp":
@@ -164,7 +169,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
     else:
         complete=complete and not desc.get("hits") and not desc.get("misses")
     single=status.get("single_present",{})
-    if experiment in ("single-pipeline","single-batch","gpu-timestamp","vertex-stage") or (experiment=="single-present" and arm=="candidate"):
+    if experiment in ("single-pipeline","single-batch","gpu-timestamp","vertex-stage","snorm-simd") or (experiment=="single-present" and arm=="candidate"):
         complete=complete and single.get("observed") is True and number(single.get("pending")) and number(single.get("counter")) and (single["pending"]+single["counter"])>0
     else:
         complete=complete and not single.get("observed")
@@ -175,12 +180,17 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
         complete=complete and gpu.get("status")=="observed"
     else:
         complete=complete and not gpu
+    snorm=status.get("snorm_simd",{})
+    if experiment=="snorm-simd" and arm=="candidate":
+        complete=complete and snorm.get("enabled") is True and snorm.get("observed") is True and (snorm.get("v2",0)+snorm.get("v4",0)>0)
+    else:
+        complete=complete and not snorm
     vertex_stage=status.get("vertex_stage",{})
     if experiment=="vertex-stage" and arm=="candidate":
         complete=complete and vertex_stage.get("status")=="observed"
     else:
         complete=complete and not vertex_stage
-    if experiment in ("gpu-timestamp","vertex-stage"):
+    if experiment in ("gpu-timestamp","vertex-stage","snorm-simd"):
         complete=complete and valid_batch_profile(batch,batch_diag,512)
     if experiment=="single-batch":
         complete=complete and valid_batch_profile(batch,batch_diag,1024 if arm=="candidate" else 512)
@@ -219,7 +229,7 @@ def collect(folder, seconds, arm, rc, experiment="aa"):
         for field in ("calls","mean_cpu_us","mean_wall_us"):
             metrics[key+"_"+field]=stage_metric(key,field)
     return {"arm": arm, "boot_id": folder.name, "complete": complete,
-            "texture_hash_diagnostics":texture_stages,"batch_diagnostics":batch_diag,"gpu_timestamp":gpu,"vertex_stage":vertex_stage,
+            "texture_hash_diagnostics":texture_stages,"batch_diagnostics":batch_diag,"gpu_timestamp":gpu,"vertex_stage":vertex_stage,"snorm_simd":snorm,
             "return_code": rc, "shutdown_reason": status.get("shutdown_reason"),
             "elapsed_seconds": elapsed, "fps_window_samples": len(samples),
             "display_observed": display_observed, "swapchain_observed": bool(status.get("swapchain")),
@@ -373,6 +383,8 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
         raise ValueError("Build optimized runtime from 0.0.80 before benchmark")
     if experiment=="gpu-timestamp" and patch.get("rsx_gpu_timestamp_profile")!=rsx_gpu_timestamp_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.83 before GPU timestamp profiling")
+    if experiment=="snorm-simd" and patch.get("rsx_snorm_simd_profile")!=rsx_snorm_simd_patch.PROFILE:
+        raise ValueError("Build optimized runtime from 0.0.90 before SNORM SIMD")
     if experiment=="vertex-stage" and patch.get("rsx_vertex_stage_profile")!=rsx_vertex_stage_patch.PROFILE:
         raise ValueError("Build optimized runtime from 0.0.88 before vertex stage profiling")
     checkpoint = None if no_checkpoint else benchmark_checkpoint.current(run)
@@ -410,7 +422,7 @@ def run_suite(run, elf, seconds, pairs, driver, pad_file, learn_menu=False, no_c
     summary["fmv_skip_policy"]="confirmed-bink-start-v1"
     summary["note"]+=" During replay, both arms may receive extra Start presses while both Bink threads are observed active. Extra admissions are separate from recorded commands; total input streams may differ. No in-engine scene detection."
     summary["pairs_validated"]=[]
-    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B.","single-batch":"A/B: Single Present and synchronous color retirement in both arms; batch cap 512 in A and 1024 in B. Pipeline Memo off.","gpu-timestamp":"Diagnostic A/B: Single Present batch 512 in both arms; sampled GPU timestamps only in B. Comparison measures instrumentation overhead, not optimization gains.","vertex-stage":"Diagnostic A/B: Single Present batch 512 in both arms; sampled CPU vertex stages and format observations only in B. GPU timestamp queries off. No geometry changes."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
+    summary["note"]="Same optimized binary and color retirement. Frames in Flight disabled. "+({"aa":"A/A repeatability.","vertex-worker":"A/B: bounded single vertex worker only in B.","pipeline-memo":"A/B: exact shader scan memo only in B.","descriptor-memo":"A/B: batch-local exact descriptor memo only in B.","single-present":"A/B: coalesce host flip generations only in B.","single-pipeline":"A/B: Single Present in both arms, exact shader analysis memo only in B.","single-batch":"A/B: Single Present and synchronous color retirement in both arms; batch cap 512 in A and 1024 in B. Pipeline Memo off.","gpu-timestamp":"Diagnostic A/B: Single Present batch 512 in both arms; sampled GPU timestamps only in B. Comparison measures instrumentation overhead, not optimization gains.","vertex-stage":"Diagnostic A/B: Single Present batch 512 in both arms; sampled CPU vertex stages and format observations only in B. GPU timestamp queries off. No geometry changes.","snorm-simd":"A/B: exact AVX2 SNORM16 x2/x4 stable-range conversion only in B; both Single Present batch 512, no vertex or GPU stage diagnostics."}[experiment])+" Shared post-FMV sample and monotonic cadence window; FMV and level log markers are not verified gameplay. Whole-boot profiler and legacy fixed-window trace are diagnostic only. No automatic winner."
     summary["benchmark_checkpoint"] = checkpoint
     summary["save_mode"] = "checkpoint" if checkpoint else "fresh"
     summary["menu_mode"] = "learn" if learn_menu else "replay" if sequence else "startup_only"
