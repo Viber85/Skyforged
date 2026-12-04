@@ -213,8 +213,8 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
     # may overlap; all other renderer experiments remain mutually exclusive.
     if sum(bool(x) for x in (inflight,vertex_fast,vertex_worker,descriptor_memo, pipeline_memo or single_present))>1 or (single_present and pipeline_memo and not full_boot_input):
         raise ValueError('Choose one experimental renderer path')
-    if render_pass and not gpu_timestamp:
-        raise ValueError('Render pass profiling requires GPU timestamp profiling')
+    if render_pass and (not single_present or not full_boot_input or any((gpu_timestamp,batch_1024,pipeline_memo,descriptor_memo,vertex_worker,vertex_fast,inflight,direct_present,present_thread,snapshot_batch,texture_retire,fast_discovery))):
+        raise ValueError('Render pass counters require isolated Single Present batch 512; GPU queries off')
     if gpu_timestamp and (not single_present or not full_boot_input or any((batch_1024,pipeline_memo,descriptor_memo,vertex_worker,vertex_fast,inflight,direct_present,present_thread,snapshot_batch,texture_retire,fast_discovery))):
         raise ValueError('GPU timestamp profiling requires isolated Single Present batch 512 benchmark')
     single_batch=bool(single_present and batch_1024 and full_boot_input and not pipeline_memo)
@@ -395,7 +395,7 @@ def boot(run, elf, mode, seconds=30, driver='auto', engine='vtable', pad_file=No
         env["SKY_GPU_TIMESTAMP_PATH"]=str(out/gpu_timestamp_report.TRACE)
     if render_pass:
         if report.get("runtime_patch",{}).get("rsx_render_pass_profile")!=rsx_render_pass_patch.PROFILE:
-            raise ValueError("Build optimized runtime from 0.0.85 before render pass profiling")
+            raise ValueError("Build optimized runtime from 0.0.86 before render pass profiling")
         env["SKY_RENDER_PASS_PATH"]=str(out/render_pass_report.TRACE)
     if descriptor_memo:
         if report.get("runtime_patch",{}).get("rsx_descriptor_memo_profile")!=rsx_descriptor_memo_patch.PROFILE:
