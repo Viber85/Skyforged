@@ -63,8 +63,41 @@ def install_update(commit):
         with LOCK:
             STATE['busy'] = False
             STATE['elapsed'] = round(time.monotonic() - STATE['started'])
-ACTIONS = ('checkpoint-pin','autobench-history','autobench-learn','autobench','autobench-repeat','autobench-vertex-worker','autobench-pipeline-memo','autobench-descriptor-memo','autobench-single-present','autobench-single-repeat','autobench-single-pipeline','autobench-single-batch','autobench-gpu-timestamp','autobench-vertex-stage','autobench-snorm-simd','autobench-packed-simd','autobench-remap-fast','autobench-vertex-reuse','analyze','setup','probe','lift','lift-fixed','build','validate','spu','compile-first','compile-all','runtime-configure','runtime-build','policy-generate','policy-build','optimized-build','prepare-assets','boot-empty','boot-assets','launch-game','extract-workload','graphics-sdl','graphics-vulkan','controller-test','controller-rumble','export')
-RUN_ACTIONS = ('checkpoint-pin','autobench-history','autobench-learn','autobench','autobench-repeat','autobench-vertex-worker','autobench-pipeline-memo','autobench-descriptor-memo','autobench-single-present','autobench-single-repeat','autobench-single-pipeline','autobench-single-batch','autobench-gpu-timestamp','autobench-vertex-stage','autobench-snorm-simd','autobench-packed-simd','autobench-remap-fast','autobench-vertex-reuse','validate','spu','compile-first','compile-all','runtime-configure','runtime-build','policy-generate','policy-build','optimized-build','prepare-assets','boot-empty','boot-assets','launch-game','extract-workload','graphics-sdl','graphics-vulkan','controller-test','controller-rumble','export')
+# pairs, learn menu, experiment (None preserves CLI default)
+AUTOBENCH_SPECS = {
+    'autobench-learn': (1, True, None),
+    'autobench': (1, False, None),
+    'autobench-repeat': (3, False, None),
+    'autobench-vertex-worker': (1, False, "vertex-worker"),
+    'autobench-pipeline-memo': (1, False, "pipeline-memo"),
+    'autobench-descriptor-memo': (1, False, "descriptor-memo"),
+    'autobench-single-present': (1, False, "single-present"),
+    'autobench-single-repeat': (3, False, "single-present"),
+    'autobench-single-pipeline': (1, False, "single-pipeline"),
+    'autobench-single-batch': (1, False, "single-batch"),
+    'autobench-gpu-timestamp': (1, False, "gpu-timestamp"),
+    'autobench-vertex-stage': (1, False, "vertex-stage"),
+    'autobench-snorm-simd': (1, False, "snorm-simd"),
+    'autobench-packed-simd': (1, False, "packed-simd"),
+    'autobench-remap-fast': (1, False, "remap-fast"),
+    'autobench-vertex-reuse': (1, False, "vertex-reuse"),
+}
+AUTOBENCH_ACTIONS = tuple(AUTOBENCH_SPECS)
+
+
+def autobench_options(action, checkpoint_mode):
+    pairs, learn, experiment = AUTOBENCH_SPECS[action]
+    args = ['--pairs', pairs]
+    if learn:
+        args.append('--learn-menu')
+    if checkpoint_mode == 'fresh':
+        args.append('--no-checkpoint')
+    if experiment is not None:
+        args.extend(['--experiment', experiment])
+    return args
+
+ACTIONS = ('checkpoint-pin','autobench-history') + AUTOBENCH_ACTIONS + ('analyze','setup','probe','lift','lift-fixed','build','validate','spu','compile-first','compile-all','runtime-configure','runtime-build','policy-generate','policy-build','optimized-build','prepare-assets','boot-empty','boot-assets','launch-game','extract-workload','graphics-sdl','graphics-vulkan','controller-test','controller-rumble','export')
+RUN_ACTIONS = ('checkpoint-pin','autobench-history') + AUTOBENCH_ACTIONS + ('validate','spu','compile-first','compile-all','runtime-configure','runtime-build','policy-generate','policy-build','optimized-build','prepare-assets','boot-empty','boot-assets','launch-game','extract-workload','graphics-sdl','graphics-vulkan','controller-test','controller-rumble','export')
 BOOT_ACTIONS = ('prepare-assets','boot-empty','boot-assets','launch-game','extract-workload')
 PROC = None
 PAD_PATH = None
@@ -159,7 +192,7 @@ def worker(action, path, jobs, selected_run='', disc='', update='', seconds=30, 
                 command([sys.executable, ROOT / 'tools/benchmark_checkpoint.py', run, checkpoint_boot])
             elif action == 'autobench-history':
                 command([sys.executable, ROOT / 'tools/autobench_history.py', run])
-            elif action in ('autobench-learn','autobench','autobench-repeat','autobench-vertex-worker','autobench-pipeline-memo','autobench-descriptor-memo','autobench-single-present','autobench-single-repeat','autobench-single-pipeline','autobench-single-batch','autobench-gpu-timestamp','autobench-vertex-stage','autobench-snorm-simd','autobench-packed-simd','autobench-remap-fast','autobench-vertex-reuse'):
+            elif action in AUTOBENCH_ACTIONS:
                 if action != 'autobench-learn' and seconds not in (180,300):
                     raise ValueError('AutoBench needs a 180 or 300 second boot duration.')
                 with tempfile.TemporaryDirectory(prefix='pad-', dir=LOCAL) as directory:
@@ -170,7 +203,7 @@ def worker(action, path, jobs, selected_run='', disc='', update='', seconds=30, 
                     try:
                         command([sys.executable, ROOT / 'tools/autobench.py', run, '--elf', path,
                                  '--seconds', seconds, '--driver', driver, '--pad-file', pad,
-                                 '--pairs', 3 if action in ('autobench-repeat','autobench-single-repeat') else 1] + (['--learn-menu'] if action == 'autobench-learn' else []) + (['--no-checkpoint'] if checkpoint_mode=='fresh' else []) + (['--experiment','vertex-worker'] if action=='autobench-vertex-worker' else ['--experiment','pipeline-memo'] if action=='autobench-pipeline-memo' else ['--experiment','descriptor-memo'] if action=='autobench-descriptor-memo' else ['--experiment','single-present'] if action in ('autobench-single-present','autobench-single-repeat') else ['--experiment','single-pipeline'] if action=='autobench-single-pipeline' else ['--experiment','single-batch'] if action=='autobench-single-batch' else ['--experiment','gpu-timestamp'] if action=='autobench-gpu-timestamp' else ['--experiment','vertex-stage'] if action=='autobench-vertex-stage' else ['--experiment','snorm-simd'] if action=='autobench-snorm-simd' else ['--experiment','packed-simd'] if action=='autobench-packed-simd' else ['--experiment','remap-fast'] if action=='autobench-remap-fast' else ['--experiment','vertex-reuse'] if action=='autobench-vertex-reuse' else []))
+                                 ] + autobench_options(action, checkpoint_mode))
                     finally:
                         with LOCK:
                             PAD_PATH = None
