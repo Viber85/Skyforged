@@ -1,5 +1,5 @@
 {
-  "version": "0.1.10",
+  "version": "0.1.11",
   "impact": "launcher",
-  "notes": "Next pad packets: determine freshness before scripted input; hold injected presses for delivered reports rather than empty polls; trace guest packet readback and retain input evidence. Rebuild Next runtime once. Physical controller and gameplay response remain unverified."
+  "notes": "Next uses the Classic guest-facing cellPad protocol (11 functions, assignment status and initialization compatibility); register two missing Classic sensor exports in the canonical Next HLE table. Retains Next SDL3/evdev, rumble, guest-memory diagnostics and renderer. Rebuild Next runtime once. Compilation and gameplay response not yet verified."
 }
