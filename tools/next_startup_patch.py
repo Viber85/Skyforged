@@ -62,5 +62,6 @@ endif()
 list(APPEND _next_ppu "${CMAKE_CURRENT_LIST_DIR}/next_startup_overlay/ppu_loader.cpp")
 set_property(TARGET MyGameRecomp PROPERTY SOURCES "${_next_ppu}")
 target_include_directories(MyGameRecomp PRIVATE "${PS3RECOMP_DIR}/runtime/ppu")
+set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/main.cpp" APPEND PROPERTY INCLUDE_DIRECTORIES "${PS3RECOMP_DIR}/libs/input")
 ''')
     return {"profile":"next-hs-memory-v1","syscalls":[341,342,352],"controller":PROFILE}
