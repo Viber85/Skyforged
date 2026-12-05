@@ -30,6 +30,27 @@ def route_template(source):
 #  define RSX_BACKEND_NAME "Next Vulkan HAL"
 #elif defined(_WIN32)
 extern "C" int  rsx_d3d12_backend_init""", 1)
+    # Next's Linux template uses calloc, which is not guaranteed even
+    # page-aligned. vm_commit uses mprotect(vm_base + guest offset), and
+    # HLE pointer bridges require the low 32 bits of vm_base to be zero.
+    old_vm = "    vm_base = (uint8_t*)calloc(1, 0xE0000000u);"
+    if patched.count(old_vm) != 1:
+        raise ValueError("Unexpected Next guest VM allocation")
+    patched = patched.replace("#include <stdint.h>", "#include <stdint.h>\n#ifndef _WIN32\n#include <sys/mman.h>\n#endif", 1)
+    patched = patched.replace(old_vm, """    const size_t span = 0xE0000000ull;
+    const size_t alignment = 0x100000000ull;
+    const size_t reserve = span + alignment;
+    void* raw = mmap(nullptr, reserve, PROT_READ | PROT_WRITE,
+                     MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (raw == MAP_FAILED) return false;
+    uintptr_t begin = (uintptr_t)raw;
+    uintptr_t aligned = (begin + alignment - 1) & ~(uintptr_t)(alignment - 1);
+    size_t before = aligned - begin;
+    size_t after = reserve - before - span;
+    if (before) munmap(raw, before);
+    if (after) munmap((void*)(aligned + span), after);
+    vm_base = (uint8_t*)aligned;
+    fprintf(stderr, "[next-vm] aligned guest arena base=%p size=0xE0000000\\n", (void*)vm_base);""", 1)
     return patched.replace('    unsigned  last_flip = 0;', '    if (!rsx_ok) { fprintf(stderr, "[next] Vulkan initialization failed; refusing fallback\\n"); exit(2); }\n    unsigned  last_flip = 0;', 1)
 
 def host_git_environment():
