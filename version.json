@@ -1,5 +1,5 @@
 {
-  "version": "0.1.3",
+  "version": "0.1.4",
   "impact": "launcher",
-  "notes": "Next linker compatibility: disable Classic inline load/store optimizations; use Next memory helpers. Classic unchanged. Retry build; full linker output and gameplay still unverified."
+  "notes": "Next HLE compatibility: remove copied Classic NID table in isolated port and use pinned Next SDK canonical generator with current Python interpreter. Classic untouched. Final link and guest HLE coverage remain unverified."
 }
