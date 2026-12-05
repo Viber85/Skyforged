@@ -1,5 +1,5 @@
 {
-  "version": "0.1.8",
+  "version": "0.1.9",
   "impact": "launcher",
-  "notes": "Next Linux guest VM: replace calloc with 4 GiB-aligned anonymous mmap preserving the original guest span. Add compact boot-summary.txt with allocation success/failure evidence. Rebuild Next once. Classic unchanged. Gameplay and shader loading unverified."
+  "notes": "Next SDL3 controller fallback using Linux evdev for neutral or disconnected SDL input; physical button traces and compact controller diagnostics. Rebuild Next runtime once; Classic unchanged. Controller operation on device unverified."
 }
