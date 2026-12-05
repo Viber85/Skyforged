@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from validate_build import completed_run
 from boot_probe import verified_elf, copy_tree
-from portable_tools import game_library_env, prefer_host_radv
+from portable_tools import game_library_env, prefer_host_radv, portable_prefix, dependency_probe
 from next_runtime import NEXT_PIN
 
 def launch(run,elf,seconds,driver):
@@ -51,7 +51,29 @@ def launch(run,elf,seconds,driver):
         env.pop("SDL_VIDEODRIVER",None)
     else:
         env["SDL_VIDEODRIVER"]=driver
-    env,libs=game_library_env(binary,env,out/"shader-libs")
+    # Next requires libiconv, but exposing the whole portable prefix shadows
+    # host Mesa's libdrm. Supply only the needed SONAME in a private directory.
+    prefix=portable_prefix()
+    if prefix is not None:
+        isolated=out/"next-libs"
+        isolated.mkdir()
+        original=env.get("LD_LIBRARY_PATH","")
+        env["LD_LIBRARY_PATH"]=":".join([str(isolated)]+[p for p in original.split(":") if p and not Path(p).resolve().is_relative_to(prefix.resolve())])
+        probe=dependency_probe(binary,env)
+        linked=[]
+        for name in ("libiconv.so.2",):
+            if name in probe.get("missing",[]):
+                source_lib=prefix/"lib"/name
+                if source_lib.is_file():
+                    (isolated/name).symlink_to(source_lib.resolve())
+                    linked.append(name)
+        final=dependency_probe(binary,env)
+        libs={"mode":"next-isolated","initial":probe,"linked":linked,"final":final}
+        print("Next library selection: "+json.dumps(libs),flush=True)
+        if final.get("missing"):
+            raise RuntimeError("Next isolated dependencies missing: "+str(final["missing"]))
+    else:
+        env,libs=game_library_env(binary,env,out/"shader-libs")
     env,gpu_info=prefer_host_radv(env)
     env.pop("LD_PRELOAD",None)
     shader_root=out/"disc/PS3_GAME/USRDIR/HS/content_ps3"
