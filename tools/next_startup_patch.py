@@ -37,6 +37,9 @@ def prepare(sdk,port):
     if n!=1: raise ValueError("Next syscall 352 anchor mismatch")
     write(root/"sys_memory.c",mem)
     write(root/"ppu_loader.cpp",loader)
+    pad=(sdk/"libs/input/cellPad.c").read_text()
+    from next_controller_patch import transform
+    write(root/"cellPad.c",transform(pad))
     cmake=port/"CMakeLists.txt"
     marker="# Skyforged Next startup overlay v1"
     original=cmake.read_text().split(marker)[0].rstrip()
@@ -49,6 +52,15 @@ endif()
 list(APPEND _next_mem "${CMAKE_CURRENT_LIST_DIR}/next_startup_overlay/sys_memory.c")
 set_property(TARGET ps3recomp_runtime PROPERTY SOURCES "${_next_mem}")
 target_include_directories(ps3recomp_runtime PRIVATE "${PS3RECOMP_DIR}/runtime/syscalls")
+get_target_property(_next_pad ps3recomp_runtime SOURCES)
+list(REMOVE_ITEM _next_pad "${PS3RECOMP_DIR}/libs/input/cellPad.c")
+get_target_property(_next_old_pad ps3recomp_runtime SOURCES)
+if(_next_pad STREQUAL _next_old_pad)
+    message(FATAL_ERROR "Next controller source missing")
+endif()
+list(APPEND _next_pad "${CMAKE_CURRENT_LIST_DIR}/next_startup_overlay/cellPad.c")
+set_property(TARGET ps3recomp_runtime PROPERTY SOURCES "${_next_pad}")
+target_include_directories(ps3recomp_runtime PRIVATE "${PS3RECOMP_DIR}/libs/input")
 get_target_property(_next_ppu MyGameRecomp SOURCES)
 list(REMOVE_ITEM _next_ppu "${PS3RECOMP_DIR}/runtime/ppu/ppu_loader.cpp")
 get_target_property(_next_old_ppu MyGameRecomp SOURCES)
@@ -59,4 +71,4 @@ list(APPEND _next_ppu "${CMAKE_CURRENT_LIST_DIR}/next_startup_overlay/ppu_loader
 set_property(TARGET MyGameRecomp PROPERTY SOURCES "${_next_ppu}")
 target_include_directories(MyGameRecomp PRIVATE "${PS3RECOMP_DIR}/runtime/ppu")
 ''')
-    return {"profile":"next-hs-memory-v1","syscalls":[341,342,352]}
+    return {"profile":"next-hs-memory-v1","syscalls":[341,342,352],"controller":"next-sdl3-evdev-v1"}
