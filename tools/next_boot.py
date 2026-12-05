@@ -1,5 +1,6 @@
 """First isolated Next Vulkan boot; Classic diagnostics and assets are not modified."""
 import argparse
+from collections import Counter
 import json
 import os
 import shutil
@@ -133,6 +134,27 @@ def launch(run,elf,seconds,driver):
             if "[VK] device:" in line:
                 report["gpu_devices"].append(line.strip())
         report["software_vulkan"]=any("llvmpipe" in line.lower() or "lavapipe" in line.lower() for line in report["gpu_devices"])
+    counts=Counter()
+    evidence=[]
+    with (out/"boot.log").open(errors="replace") as log:
+        for line in log:
+            if "[HOTREAD8]" in line:
+                counts["HOTREAD8"]+=1
+                continue
+            if "[HOTREAD]" in line:
+                counts["HOTREAD"]+=1
+                continue
+            if "[sys_memory] allocate(size=" in line:
+                counts["allocation_requests"]+=1
+            if "[sys_memory] allocate ->" in line:
+                counts["allocation_successes"]+=1
+            if "[fs] open FAIL" in line:
+                counts["file_open_failures"]+=1
+            if any(k in line for k in ("[next-vm]","[VK] device:","backend init","[fs] open","global.wad","[null-read]","[null-write]","ERROR","[sky-memory]")) and len(evidence)<180:
+                evidence.append(line.rstrip()[:1000])
+    report["diagnostic_counts"]=dict(counts)
+    (out/"boot-summary.txt").write_text(json.dumps(report,indent=2)+"\n\n"+"\n".join(evidence)+"\n")
+    print("Next compact diagnostics: "+str(out/"boot-summary.txt"),flush=True)
     (out/"next_boot_status.json").write_text(json.dumps(report,indent=2))
     print(json.dumps(report),flush=True)
     print("Next boot results: "+str(out),flush=True)
