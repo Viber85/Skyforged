@@ -38,11 +38,12 @@ def prepare(sdk,port):
     write(root/"sys_memory.c",mem)
     write(root/"ppu_loader.cpp",loader)
     pad=(sdk/"libs/input/cellPad.c").read_text()
-    from next_classic_pad import transform, PROFILE
+    from next_classic_pad import transform, prepare_nids, PROFILE
     classic=sdk.parent/"ps3recomp"/"libs/input/cellPad.c"
     if not classic.is_file():
         raise ValueError("Classic controller source missing; run Setup tools")
     write(root/"cellPad.c",transform(pad,classic.read_text()))
+    prepare_nids(sdk,port)
     cmake=port/"CMakeLists.txt"
     marker="# Skyforged Next startup overlay v1"
     original=cmake.read_text().split(marker)[0].rstrip()
