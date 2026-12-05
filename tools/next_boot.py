@@ -19,7 +19,7 @@ def launch(run,elf,seconds,driver):
     binary=run/"runtime_build_next"/"MyGameRecomp"
     if not (status.get("linked") and status.get("next_vulkan_direct") and status.get("revision")==NEXT_PIN and status.get("result")=="completed" and binary.is_file() and os.access(binary,os.X_OK)):
         raise ValueError("Build Next Runtime again with 0.1.1 before launching")
-    if status.get("startup_patch",{}).get("controller")!="soulbrandt-native-v1":
+    if status.get("startup_patch",{}).get("controller")!="soulbrandt-native-v1" or not status.get("native_pad_source_verified"):
         raise ValueError("Build Next Runtime again with 0.1.14 before launching")
     source=run/"asset-test"
     if not (source/"ready.json").is_file():
