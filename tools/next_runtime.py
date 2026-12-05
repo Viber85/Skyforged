@@ -156,6 +156,22 @@ def build(run,jobs):
         target=port/"generated"/"ppu_vmx.h"
         if not target.exists() or target.read_bytes()!=classic_vmx.read_bytes():
             shutil.copy2(classic_vmx,target)
+        # Classic SPU_DIRECT's conservative fallback matches Next's
+        # trampoline drain contract exactly; do not copy the Classic context ABI.
+        next_context=(NEXT/"runtime/spu/spu_context.h").read_text()
+        if "g_spu_trampoline_fn" not in next_context or "SPU_DRAIN" not in next_context:
+            raise ValueError("Next SPU trampoline contract missing")
+        for src in (port/"spu").rglob("*.c"):
+            code=src.read_text()
+            if "SPU_DIRECT(" not in code:
+                continue
+            compat="""/* Next-only compatibility: preserve guest PC and unwind to SPU_DRAIN. */
+#ifndef SPU_DIRECT
+#define SPU_DIRECT(ctx, PC, FN) do { (ctx)->pc = (PC); g_spu_trampoline_fn = (FN); return; } while (0)
+#endif
+"""
+            # Macro may precede includes: its names resolve only at expansion.
+            src.write_text(compat+code)
         progress(1,4,"Configure Next Vulkan HAL")
         wrapper=cmake_git_wrapper(port)
         args=[cmake,"-S",str(port),"-B",str(build_dir),
