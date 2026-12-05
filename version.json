@@ -1,5 +1,5 @@
 {
-  "version": "0.1.4",
+  "version": "0.1.5",
   "impact": "launcher",
-  "notes": "Next HLE compatibility: remove copied Classic NID table in isolated port and use pinned Next SDK canonical generator with current Python interpreter. Classic untouched. Final link and guest HLE coverage remain unverified."
+  "notes": "Next boot: prefer host RADV via Classic helper, report actual GPU and reject software Vulkan as successful boot, inventory eight missing shader assets including case-insensitive filename matches. No runtime rebuild required; Classic unchanged."
 }
