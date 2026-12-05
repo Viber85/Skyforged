@@ -81,8 +81,21 @@ def launch(run,elf,seconds,driver):
               "lowhealth_composite_fp.sho","screensprite_downsample_fp.sho",
               "resample_4tap_vp.sho","simpletexture4_lerp_fp.sho",
               "fullscreen_vp.sho","rotscreensprite_vp.sho")
+    # Only use files at the corresponding title-update path, never guess
+    # from unrelated shader names or manufacture dummy shader contents.
+    update_root=out/"hdd0/game/BCES00078/USRDIR/HS/content_ps3"
+    restored=[]
+    for name in expected:
+        dst=shader_root/"cg/rsx"/name
+        src=update_root/"cg/rsx"/name
+        if not dst.exists() and src.is_file():
+            dst.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(src,dst)
+            restored.append(name)
+    print("Next update shaders restored: "+json.dumps(restored),flush=True)
+    env["PS3_VERBOSE"]="0"
     candidates={}
-    for p in (out/"disc").rglob("*"):
+    for p in (p for root in (out/"disc",out/"hdd0") for p in root.rglob("*")):
         if p.is_file() and p.name.lower() in expected:
             candidates.setdefault(p.name.lower(),[]).append(str(p.relative_to(out)))
     assets={name:{"exact":(shader_root/"cg/rsx"/name).is_file(),
@@ -90,7 +103,7 @@ def launch(run,elf,seconds,driver):
     (out/"next_asset_check.json").write_text(json.dumps(assets,indent=2))
     print("Next GPU selection: "+json.dumps(gpu_info),flush=True)
     print("Next shader asset check: "+json.dumps(assets),flush=True)
-    report={"gpu_selection":gpu_info,"shader_assets":assets,"runtime":"next","revision":NEXT_PIN,"renderer_requested":"Vulkan HAL",
+    report={"gpu_selection":gpu_info,"shader_assets":assets,"restored_shaders":restored,"runtime":"next","revision":NEXT_PIN,"renderer_requested":"Vulkan HAL",
             "renderer_initialized":False,"library_info":libs,"seconds":seconds}
     with (out/"boot.log").open("w") as log:
         proc=subprocess.Popen([str(binary),str(elf)],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT)
