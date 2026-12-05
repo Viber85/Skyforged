@@ -19,8 +19,8 @@ def launch(run,elf,seconds,driver):
     binary=run/"runtime_build_next"/"MyGameRecomp"
     if not (status.get("linked") and status.get("next_vulkan_direct") and status.get("revision")==NEXT_PIN and status.get("result")=="completed" and binary.is_file() and os.access(binary,os.X_OK)):
         raise ValueError("Build Next Runtime again with 0.1.1 before launching")
-    if status.get("startup_patch",{}).get("controller")!="classic-pad-guest-v1":
-        raise ValueError("Build Next Runtime again with 0.1.11 before launching")
+    if status.get("startup_patch",{}).get("controller")!="classic-pad-direct-v2":
+        raise ValueError("Build Next Runtime again with 0.1.12 before launching")
     source=run/"asset-test"
     if not (source/"ready.json").is_file():
         raise ValueError("Prepare asset test copy first")
@@ -100,6 +100,10 @@ def launch(run,elf,seconds,driver):
     env["PAD_TRACE"]="1"
     env["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"]="1"
     env["PAD_FOCUS_ONLY"]="0"
+    env["PAD_KEYBOARD_WITH_PAD"]="0"
+    # Keep a reversible diagnostic opt-out for exclusive gamepad access.
+    if os.environ.get("SKY_EVDEV_NO_GRAB")=="1":
+        env["SKY_EVDEV_NO_GRAB"]="1"
     candidates={}
     for p in (p for root in (out/"disc",out/"hdd0") for p in root.rglob("*")):
         if p.is_file() and p.name.lower() in expected:
@@ -145,7 +149,7 @@ def launch(run,elf,seconds,driver):
     packet_evidence=[]
     with (out/"boot.log").open(errors="replace") as log:
         for line in log:
-            if "[cellPad] guest packet" in line or "[cellPad] physical input" in line:
+            if any(k in line for k in ("[cellPad] guest packet","[cellPad] physical input","[cellPad] direct candidate","[cellPad] direct grab","[cellPad] evdev controller")):
                 if len(packet_evidence)<140:
                     packet_evidence.append(line.rstrip()[:1000])
             if "[cellPad]" in line and len(pad_evidence)<100:
