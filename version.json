@@ -1,5 +1,5 @@
 {
-  "version": "0.1.2",
+  "version": "0.1.3",
   "impact": "launcher",
-  "notes": "Next SPU_DIRECT compatibility via conservative trampoline fallback; preserves guest PC and bounded host stack. Classic untouched. Retry Next build; final linking and gameplay remain unverified."
+  "notes": "Next linker compatibility: disable Classic inline load/store optimizations; use Next memory helpers. Classic unchanged. Retry build; full linker output and gameplay still unverified."
 }
