@@ -20,6 +20,8 @@ def route_template(source):
     anchor = "#if defined(_WIN32)\nextern \"C\" int  rsx_d3d12_backend_init"
     if source.count(anchor) != 1:
         raise ValueError("Unexpected Next template renderer selection")
+    if source.count("    unsigned  last_flip = 0;") != 1:
+        raise ValueError("Unexpected Next frame clock")
     patched = source.replace(anchor, """#if defined(__linux__) && defined(PS3RECOMP_RSX_HAL_VULKAN)
 #include "rsx_out.h"
 #  define rsx_backend_init rsxc_route_vk.backend_init
@@ -28,7 +30,7 @@ def route_template(source):
 #  define RSX_BACKEND_NAME "Next Vulkan HAL"
 #elif defined(_WIN32)
 extern "C" int  rsx_d3d12_backend_init""", 1)
-    return patched.replace('    unsigned  last_flip = 0;', '    if (!rsx_ok) { fprintf(stderr, "[next] Vulkan initialization failed; refusing fallback\\\\n"); exit(2); }\n    unsigned  last_flip = 0;', 1)
+    return patched.replace('    unsigned  last_flip = 0;', '    if (!rsx_ok) { fprintf(stderr, "[next] Vulkan initialization failed; refusing fallback\\n"); exit(2); }\n    unsigned  last_flip = 0;', 1)
 
 def host_git_environment():
     # The portable launcher may export a Git helper path and shared-library
