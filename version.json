@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "impact": "launcher",
-  "notes": "Next compatibility: copy Classic standalone ppu_vmx.h into isolated generated source directory. Suppress Steam overlay preload in Next CMake processes. Reuse existing Next SDK build; no Classic rebuild. Full PPU/SPU compatibility and shader compiler availability remain unverified."
+  "notes": "Experimental direct Next Vulkan HAL routing; require SPIR-V compiler, isolated Next boot and launch buttons. Rebuild Next once before launch; Classic runtime untouched. Next gameplay unverified."
 }
