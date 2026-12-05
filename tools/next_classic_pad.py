@@ -3,6 +3,7 @@ import re
 from next_startup_patch import once
 
 PROFILE="classic-pad-guest-v1"
+SENSOR_EXPORTS=("cellPadInfoSensorMode","cellPadSetSensorMode")
 FUNCTIONS=("cellPadGetData","cellPadGetInfo","cellPadGetInfo2","cellPadPeriphGetInfo",
            "cellPadSetPortSetting","cellPadInfoPressMode","cellPadSetPressMode",
            "cellPadInfoSensorMode","cellPadSetSensorMode","cellPadGetCapabilityInfo","cellPadClearBuf")
@@ -47,8 +48,13 @@ def transform(next_src,classic_src):
     }
     fprintf(stderr,"[cellPad] Classic guest protocol active\n");""".replace('active\n");','active\\n");'))
     for name in FUNCTIONS:
-        old=function(src,name)
         new=function(classic_src,name)
+        if name in SENSOR_EXPORTS:
+            if re.search(r'(?m)^s32 '+name+r'\(',src):
+                raise ValueError('Unexpected Next sensor export: '+name)
+            src+='\n'+new+'\n'
+            continue
+        old=function(src,name)
         # Classic uses the 127-slot libio table, unlike Next's header alias.
         new=new.replace("CELL_MAX_PADS","127u").replace("PS3_LOG_FIRST(_n, 2)","(_n++ < 2)")
         if name=="cellPadGetInfo2":
@@ -66,3 +72,32 @@ def transform(next_src,classic_src):
             new=new[:at]+tail
         src=once(src,old,new)
     return src
+
+def prepare_nids(sdk,port):
+    """Generate the canonical Next table and register the two real Classic exports."""
+    import subprocess
+    import sys
+    import tempfile
+    from next_startup_patch import write
+    with tempfile.TemporaryDirectory() as tmp:
+        from pathlib import Path
+        generated=Path(tmp)/"ppu_hle_nids.cpp"
+        subprocess.run([sys.executable,str(sdk/"tools/gen_hle_nids.py"),
+                        "--out",str(generated),"--all"],check=True)
+        table=generated.read_text()
+    result=subprocess.check_output([sys.executable,"-c",
+        "from nid_database import compute_nid; import sys; print(' '.join(str(compute_nid(n)) for n in sys.argv[1:]))",
+        *SENSOR_EXPORTS],cwd=sdk/"tools",text=True)
+    ids=[int(x) for x in result.split()]
+    if len(ids)!=len(SENSOR_EXPORTS):
+        raise ValueError("Missing Classic sensor NIDs")
+    anchor='extern "C" void ppu_hle_register_all(void) {'
+    declarations=[]
+    registrations=[]
+    for name,nid in zip(SENSOR_EXPORTS,ids):
+        if name in table or f"0x{nid:08X}u" in table:
+            raise ValueError("Sensor export already registered: "+name)
+        declarations.append('extern "C" void '+name+'(void);')
+        registrations.append(f'    ps3_hle_register(0x{nid:08X}u, "{name}", (void*){name});')
+    table=once(table,anchor,"\n".join(declarations)+"\n"+anchor+"\n"+"\n".join(registrations))
+    write(port/"generated/ppu_hle_nids.cpp",table)
