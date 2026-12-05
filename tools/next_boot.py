@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from validate_build import completed_run
 from boot_probe import verified_elf, copy_tree
-from portable_tools import game_library_env
+from portable_tools import game_library_env, prefer_host_radv
 from next_runtime import NEXT_PIN
 
 def launch(run,elf,seconds,driver):
@@ -52,7 +52,23 @@ def launch(run,elf,seconds,driver):
     else:
         env["SDL_VIDEODRIVER"]=driver
     env,libs=game_library_env(binary,env,out/"shader-libs")
-    report={"runtime":"next","revision":NEXT_PIN,"renderer_requested":"Vulkan HAL",
+    env,gpu_info=prefer_host_radv(env)
+    env.pop("LD_PRELOAD",None)
+    shader_root=out/"disc/PS3_GAME/USRDIR/HS/content_ps3"
+    expected=("passthrough_pos_tex_vp.sho","pip_composite_fp.sho",
+              "lowhealth_composite_fp.sho","screensprite_downsample_fp.sho",
+              "resample_4tap_vp.sho","simpletexture4_lerp_fp.sho",
+              "fullscreen_vp.sho","rotscreensprite_vp.sho")
+    candidates={}
+    for p in (out/"disc").rglob("*"):
+        if p.is_file() and p.name.lower() in expected:
+            candidates.setdefault(p.name.lower(),[]).append(str(p.relative_to(out)))
+    assets={name:{"exact":(shader_root/"cg/rsx"/name).is_file(),
+                  "matches":candidates.get(name,[])} for name in expected}
+    (out/"next_asset_check.json").write_text(json.dumps(assets,indent=2))
+    print("Next GPU selection: "+json.dumps(gpu_info),flush=True)
+    print("Next shader asset check: "+json.dumps(assets),flush=True)
+    report={"gpu_selection":gpu_info,"shader_assets":assets,"runtime":"next","revision":NEXT_PIN,"renderer_requested":"Vulkan HAL",
             "renderer_initialized":False,"library_info":libs,"seconds":seconds}
     with (out/"boot.log").open("w") as log:
         proc=subprocess.Popen([str(binary),str(elf)],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT)
@@ -75,10 +91,18 @@ def launch(run,elf,seconds,driver):
                     proc.kill()
                     proc.wait()
     with (out/"boot.log").open(errors="replace") as log:
-        report["renderer_initialized"]=any("Next Vulkan HAL backend init OK" in line for line in log)
+        report["gpu_devices"]=[]
+        for line in log:
+            if "Next Vulkan HAL backend init OK" in line:
+                report["renderer_initialized"]=True
+            if "[VK] device:" in line:
+                report["gpu_devices"].append(line.strip())
+        report["software_vulkan"]=any("llvmpipe" in line.lower() or "lavapipe" in line.lower() for line in report["gpu_devices"])
     (out/"next_boot_status.json").write_text(json.dumps(report,indent=2))
     print(json.dumps(report),flush=True)
     print("Next boot results: "+str(out),flush=True)
+    if report["software_vulkan"]:
+        raise RuntimeError("Next selected software Vulkan; inspect GPU selection in next_boot_status.json")
     if not report["renderer_initialized"]:
         raise RuntimeError("Next Vulkan initialization not confirmed; inspect "+str(out/"boot.log"))
     if not report.get("timed_out") and report["return_code"]!=0:
