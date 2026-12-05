@@ -1,5 +1,5 @@
 {
-  "version": "0.1.13",
+  "version": "0.1.14",
   "impact": "launcher",
-  "notes": "Launcher only: preserve real HOME/XDG desktop session environment like Classic and positional SDL button labels; log Steam context. Guest disc/HDD/savedata and RSX state remain isolated. Compatible with the 0.1.12 Next binary; no rebuild needed. Steam desktop layout itself is not changed."
+  "notes": "Restore exact pinned Soulbrandt cellPad and canonical Next HLE registration. Enable PAD_FOLLOW and controller selection via PAD_CONTROLLER. Sample native host pad API and guest counters with flip/present progress. Adapt Soulbrandt boot harness FIFO kick wait and 59.94 Hz timing. Preserve aligned guest VM, memory overlays and direct Vulkan. Rebuild Next runtime once. Verified source anchors, not compiled or hardware-tested here."
 }
