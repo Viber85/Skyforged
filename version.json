@@ -1,5 +1,5 @@
 {
-  "version": "0.1.7",
+  "version": "0.1.8",
   "impact": "launcher",
-  "notes": "Next startup compatibility: guarded memory syscall overlay and reference accounting; copy missing exact shader paths from local title update when present, inventory disc and update. Rebuild Next runtime once. Classic unchanged. Boot fix not yet verified."
+  "notes": "Next Linux guest VM: replace calloc with 4 GiB-aligned anonymous mmap preserving the original guest span. Add compact boot-summary.txt with allocation success/failure evidence. Rebuild Next once. Classic unchanged. Gameplay and shader loading unverified."
 }
