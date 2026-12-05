@@ -71,4 +71,4 @@ list(APPEND _next_ppu "${CMAKE_CURRENT_LIST_DIR}/next_startup_overlay/ppu_loader
 set_property(TARGET MyGameRecomp PROPERTY SOURCES "${_next_ppu}")
 target_include_directories(MyGameRecomp PRIVATE "${PS3RECOMP_DIR}/runtime/ppu")
 ''')
-    return {"profile":"next-hs-memory-v1","syscalls":[341,342,352],"controller":"next-sdl3-evdev-v1"}
+    return {"profile":"next-hs-memory-v1","syscalls":[341,342,352],"controller":"next-sdl3-evdev-packet-v2"}
