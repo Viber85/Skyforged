@@ -190,6 +190,8 @@ const unsigned char* g_spu_coh_bits = nullptr;
         # Classic handlers or manufacture success-returning stubs.
         classic_nids=port/"generated"/"ppu_hle_nids.cpp"
         classic_nids.unlink(missing_ok=True)
+        from next_startup_patch import prepare
+        report["startup_patch"]=prepare(NEXT,port)
         progress(1,4,"Configure Next Vulkan HAL")
         wrapper=cmake_git_wrapper(port)
         args=[cmake,"-S",str(port),"-B",str(build_dir),
