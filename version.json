@@ -1,5 +1,5 @@
 {
-  "version": "0.1.6",
+  "version": "0.1.7",
   "impact": "launcher",
-  "notes": "Next-only isolated libiconv dependency; avoid portable prefix LD_LIBRARY_PATH shadowing host RADV dependencies. No rebuild needed. Shader asset issue remains under investigation."
+  "notes": "Next startup compatibility: guarded memory syscall overlay and reference accounting; copy missing exact shader paths from local title update when present, inventory disc and update. Rebuild Next runtime once. Classic unchanged. Boot fix not yet verified."
 }
