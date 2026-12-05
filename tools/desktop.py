@@ -82,7 +82,7 @@ class Window(QMainWindow):
         self.combo(p,"driver","Video driver",[(i,i) for i in ("x11","wayland","auto")],"x11")
         self.combo(p,"engine","RSX engine",[("Dispatch (guest shaders)","dispatch"),("Vtable","vtable")],"dispatch")
         self.combo(p,"detailed","Diagnostics",[("Quiet + real SPURS / stall capture","quiet-stall"),("Detailed","on"),("Quiet","off"),("Crash capture","crash"),("Crash capture + real SPURS","crash-spurs"),("Real SPURS","spurs"),("Frame timeline (100–120 s)","timeline-test"),("Frames in flight (experimental)","rsx-inflight-test"),("RSX performance profiler","rsx-profiler")],"quiet-stall")
-        for label,action in (("Boot test with assets","boot-assets"),("Launch game","launch-game")): self.button(p,label,action)
+        for label,action in (("Classic: boot test with assets","boot-assets"),("Classic: launch game","launch-game"),("Next: timed boot (experimental)","next-boot"),("Next: launch game (experimental)","next-launch")): self.button(p,label,action)
 
     def _build_autobench_page(self):
         p=self.pages["AutoBench"]; info=QLabel("Repeatability A/A: identical synchronous color-retirement profiles. Frames in Flight and Vertex Fast disabled. Use 300 s, record all virtual Controller inputs manually from startup, including initial Cross and cutscene skips. Vertex stage profiling samples CPU geometry preparation and declared attribute formats. Both arms use Single Present and batch 512. GPU timestamp profiling remains separately available. Guest flip cadence is primary. Inspect visuals during each run. Both require the new O1 runtime, fixed 1280x720, and matching FMV/level markers. Gameplay is not visually verified. Results stay local."); info.setWordWrap(True); p.addWidget(info)
