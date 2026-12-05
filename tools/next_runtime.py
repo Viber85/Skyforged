@@ -53,6 +53,69 @@ extern "C" int  rsx_d3d12_backend_init""", 1)
     fprintf(stderr, "[next-vm] aligned guest arena base=%p size=0xE0000000\\n", (void*)vm_base);""", 1)
     return patched.replace('    unsigned  last_flip = 0;', '    if (!rsx_ok) { fprintf(stderr, "[next] Vulkan initialization failed; refusing fallback\\n"); exit(2); }\n    unsigned  last_flip = 0;', 1)
 
+def soulbrandt_boot(source):
+    """Use the pinned boot harness's FIFO wake and clock, plus its port's
+    host-pad read API. Keep the Heavenly Sword ELF and VM bootstrap."""
+    from next_startup_patch import once
+    source=once(source,'#include "win32_compat.h"',
+        '#include "win32_compat.h"\n#include "cellPad.h"')
+    source=once(source,'unsigned cellGcm_flip_request_count(void);',
+        'unsigned cellGcm_flip_request_count(void);\n'
+        'void cellGcm_fifo_kick_wait(unsigned ms);\n'
+        'extern volatile unsigned g_pad0_reads, g_pad0_empty_reads, g_pad0_buttons, g_pad0_lstick;')
+    source=once(source,'static DWORD WINAPI frame_clock(LPVOID)',
+        r'''/* The same host-pad API Soulbrandt's UI uses, independent of guest GetData.
+ * No injection, no evdev grabs and no second SDL event pump. */
+static void next_host_input_probe(void)
+{
+    static ULONGLONG last_sample = 0, last_stats = 0;
+    static unsigned old_buttons[8] = {}, old_count = 0, reports = 0;
+    static unsigned old_reads = 0, old_empty = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (last_sample && now - last_sample < 32) return;
+    last_sample = now;
+    CellPadHostPad pads[8] = {};
+    const int n = cellPad_host_pads(pads, 8);
+    if ((unsigned)n != old_count) {
+        fprintf(stderr, "[next-input] host devices=%d SDL=%d\n", n, cellPad_host_reader_sdl());
+        old_count = (unsigned)n;
+    }
+    for (int i = 0; i < n; ++i) {
+        if (pads[i].buttons != old_buttons[i] && reports < 120) {
+            ++reports;
+            fprintf(stderr, "[next-input] host %s buttons=0x%04X left=%u,%u right=%u,%u\n",
+                pads[i].id, (unsigned)pads[i].buttons, (unsigned)pads[i].lx, (unsigned)pads[i].ly,
+                (unsigned)pads[i].rx, (unsigned)pads[i].ry);
+        }
+        old_buttons[i] = pads[i].buttons;
+    }
+    for (int i = n; i < 8; ++i) old_buttons[i] = 0;
+    if (!last_stats || now - last_stats >= 1000) {
+        const unsigned reads = g_pad0_reads, empty = g_pad0_empty_reads;
+        fprintf(stderr, "[next-input] guest reads=%u empty=%u buttons=0x%04X stick=0x%04X flips=%u presents=%u\n",
+                reads-old_reads, empty-old_empty, g_pad0_buttons, g_pad0_lstick,
+                cellGcm_flip_request_count(), ppu_boot_frames_presented());
+        old_reads=reads; old_empty=empty; last_stats=now;
+    }
+}
+
+static DWORD WINAPI frame_clock(LPVOID)''')
+    source=once(source,'    ULONGLONG next_tick = GetTickCount64();',
+        '''    LARGE_INTEGER qpf, qpc;
+    QueryPerformanceFrequency(&qpf);
+    QueryPerformanceCounter(&qpc);
+    const long long tick_qpc = qpf.QuadPart * 1000 / 59940;
+    long long next_tick = qpc.QuadPart;''')
+    source=once(source,'        Sleep(4);\n        ULONGLONG now = GetTickCount64();',
+        '''        cellGcm_fifo_kick_wait(1);
+        QueryPerformanceCounter(&qpc);
+        next_host_input_probe();''')
+    source=once(source,'while ((long long)(now - next_tick) >= 0 && fired < 240)',
+        'while (qpc.QuadPart - next_tick >= 0 && fired < 240)')
+    source=once(source,'next_tick += 16;             /* ~60 Hz */','next_tick += tick_qpc;')
+    source=once(source,'if (fired >= 240) next_tick = now;','if (fired >= 240) next_tick = qpc.QuadPart;')
+    return source
+
 def host_git_environment():
     # The portable launcher may export a Git helper path and shared-library
     # search paths belonging to its bundled tools. Do not mix those with
@@ -157,7 +220,7 @@ def build(run,jobs):
         if not port.exists():
             shutil.copytree(NEXT/"templates/project",port)
         original=(NEXT/"templates/project/main.cpp").read_text()
-        (port/"main.cpp").write_text(route_template(original))
+        (port/"main.cpp").write_text(soulbrandt_boot(route_template(original)))
         # Copy generated game code so even an unexpected custom build step cannot
         # modify the Classic lift. Refresh only files inside Next-owned trees.
         for source,dest in ((run/"generated",port/"generated"),(run/"spu_policy_candidate",port/"spu")):
