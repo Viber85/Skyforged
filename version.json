@@ -1,5 +1,5 @@
 {
-  "version": "0.1.9",
+  "version": "0.1.10",
   "impact": "launcher",
-  "notes": "Next SDL3 controller fallback using Linux evdev for neutral or disconnected SDL input; physical button traces and compact controller diagnostics. Rebuild Next runtime once; Classic unchanged. Controller operation on device unverified."
+  "notes": "Next pad packets: determine freshness before scripted input; hold injected presses for delivered reports rather than empty polls; trace guest packet readback and retain input evidence. Rebuild Next runtime once. Physical controller and gameplay response remain unverified."
 }
