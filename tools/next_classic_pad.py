@@ -2,7 +2,7 @@
 import re
 from next_startup_patch import once
 
-PROFILE="classic-pad-guest-v1"
+PROFILE="classic-pad-direct-v2"
 SENSOR_EXPORTS=("cellPadInfoSensorMode","cellPadSetSensorMode")
 FUNCTIONS=("cellPadGetData","cellPadGetInfo","cellPadGetInfo2","cellPadPeriphGetInfo",
            "cellPadSetPortSetting","cellPadInfoPressMode","cellPadSetPressMode",
