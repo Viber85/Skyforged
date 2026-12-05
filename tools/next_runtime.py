@@ -20,14 +20,15 @@ def route_template(source):
     anchor = "#if defined(_WIN32)\nextern \"C\" int  rsx_d3d12_backend_init"
     if source.count(anchor) != 1:
         raise ValueError("Unexpected Next template renderer selection")
-    return source.replace(anchor, """#if defined(__linux__) && defined(PS3RECOMP_RSX_HAL_VULKAN)
+    patched = source.replace(anchor, """#if defined(__linux__) && defined(PS3RECOMP_RSX_HAL_VULKAN)
 #include "rsx_out.h"
-#  define rsx_backend_init rsx_out_backend_init
-#  define rsx_backend_present rsx_out_backend_present
-#  define rsx_backend_pump rsx_out_backend_pump_messages
+#  define rsx_backend_init rsxc_route_vk.backend_init
+#  define rsx_backend_present rsxc_route_vk.backend_present
+#  define rsx_backend_pump rsxc_route_vk.backend_pump_messages
 #  define RSX_BACKEND_NAME "Next Vulkan HAL"
 #elif defined(_WIN32)
 extern "C" int  rsx_d3d12_backend_init""", 1)
+    return patched.replace('    unsigned  last_flip = 0;', '    if (!rsx_ok) { fprintf(stderr, "[next] Vulkan initialization failed; refusing fallback\\\\n"); exit(2); }\n    unsigned  last_flip = 0;', 1)
 
 def host_git_environment():
     # The portable launcher may export a Git helper path and shared-library
@@ -157,6 +158,9 @@ def build(run,jobs):
         wrapper=cmake_git_wrapper(port)
         args=[cmake,"-S",str(port),"-B",str(build_dir),
               "-DGIT_EXECUTABLE="+str(wrapper),
+              "-DCMAKE_DISABLE_FIND_PACKAGE_glslang=ON",
+              "-DCMAKE_DISABLE_FIND_PACKAGE_SPIRV-Tools=ON",
+              "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
               "-DCMAKE_C_COMPILER="+cc,"-DCMAKE_CXX_COMPILER="+cxx,
               "-DPS3RECOMP_DIR="+str(NEXT),"-DRECOMP_DIR="+str(port/"generated"),
               "-DSPU_DIR="+str(port/"spu"),"-DPORT_ENABLE_SPU=ON",
@@ -166,6 +170,10 @@ def build(run,jobs):
               "-DCMAKE_CXX_FLAGS_DEBUG=-O1 -g0"]
         run_logged(args,run/"next_configure.log")
         report["configured"]=True
+        commands=json.loads((build_dir/"compile_commands.json").read_text())
+        if not any("PS3RECOMP_RSX_HAL_SPV=1" in row.get("command","") for row in commands if "rsxc_vk.c" in row.get("file","")):
+            raise RuntimeError("Next Vulkan shader compiler missing; refusing unusable build")
+        report["next_vulkan_direct"]=True
         progress(2,4,"Compile Next SDK")
         run_logged([cmake,"--build",str(build_dir),"--parallel",str(choose(jobs)["runtime_jobs"]),"--target","ps3recomp_runtime"],run/"next_sdk_build.log")
         progress(3,4,"Check PPU/SPU compatibility and link Next")
