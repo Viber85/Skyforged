@@ -1,5 +1,5 @@
 {
-  "version": "0.1.11",
+  "version": "0.1.12",
   "impact": "launcher",
-  "notes": "Next uses the Classic guest-facing cellPad protocol (11 functions, assignment status and initialization compatibility); register two missing Classic sensor exports in the canonical Next HLE table. Retains Next SDL3/evdev, rumble, guest-memory diagnostics and renderer. Rebuild Next runtime once. Compilation and gameplay response not yet verified."
+  "notes": "Next prioritizes direct Linux gamepads over Steam virtual devices, attempts scoped exclusive gamepad access, disables keyboard merging while a pad is present, and logs device selection. Preserves Classic guest protocol and SDL3 fallback. Rebuild Next runtime once. Compilation and physical behavior on Claw not yet verified."
 }
