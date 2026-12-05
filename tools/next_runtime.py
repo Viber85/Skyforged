@@ -185,10 +185,16 @@ const unsigned char* g_spu_coh_bits = nullptr;
 """
         if not compat_cpp.exists() or compat_cpp.read_text()!=compat_code:
             compat_cpp.write_text(compat_code)
+        # The Next template generates its own canonical HLE registration
+        # table when the Classic table is absent. Never register unsupported
+        # Classic handlers or manufacture success-returning stubs.
+        classic_nids=port/"generated"/"ppu_hle_nids.cpp"
+        classic_nids.unlink(missing_ok=True)
         progress(1,4,"Configure Next Vulkan HAL")
         wrapper=cmake_git_wrapper(port)
         args=[cmake,"-S",str(port),"-B",str(build_dir),
               "-DGIT_EXECUTABLE="+str(wrapper),
+              "-DPython3_EXECUTABLE="+__import__("sys").executable,
               "-DCMAKE_DISABLE_FIND_PACKAGE_glslang=ON",
               "-DCMAKE_DISABLE_FIND_PACKAGE_SPIRV-Tools=ON",
               "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
