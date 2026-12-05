@@ -37,13 +37,10 @@ def prepare(sdk,port):
     if n!=1: raise ValueError("Next syscall 352 anchor mismatch")
     write(root/"sys_memory.c",mem)
     write(root/"ppu_loader.cpp",loader)
-    pad=(sdk/"libs/input/cellPad.c").read_text()
-    from next_classic_pad import transform, prepare_nids, PROFILE
-    classic=sdk.parent/"ps3recomp"/"libs/input/cellPad.c"
-    if not classic.is_file():
-        raise ValueError("Classic controller source missing; run Setup tools")
-    write(root/"cellPad.c",transform(pad,classic.read_text()))
-    prepare_nids(sdk,port)
+    # Use the exact pinned Soulbrandt SDK's cellPad, without Classic or evdev
+    # overlays. The canonical Next NID generator scans that same source.
+    (root/"cellPad.c").unlink(missing_ok=True)
+    PROFILE="soulbrandt-native-v1"
     cmake=port/"CMakeLists.txt"
     marker="# Skyforged Next startup overlay v1"
     original=cmake.read_text().split(marker)[0].rstrip()
@@ -56,15 +53,6 @@ endif()
 list(APPEND _next_mem "${CMAKE_CURRENT_LIST_DIR}/next_startup_overlay/sys_memory.c")
 set_property(TARGET ps3recomp_runtime PROPERTY SOURCES "${_next_mem}")
 target_include_directories(ps3recomp_runtime PRIVATE "${PS3RECOMP_DIR}/runtime/syscalls")
-get_target_property(_next_pad ps3recomp_runtime SOURCES)
-list(REMOVE_ITEM _next_pad "${PS3RECOMP_DIR}/libs/input/cellPad.c")
-get_target_property(_next_old_pad ps3recomp_runtime SOURCES)
-if(_next_pad STREQUAL _next_old_pad)
-    message(FATAL_ERROR "Next controller source missing")
-endif()
-list(APPEND _next_pad "${CMAKE_CURRENT_LIST_DIR}/next_startup_overlay/cellPad.c")
-set_property(TARGET ps3recomp_runtime PROPERTY SOURCES "${_next_pad}")
-target_include_directories(ps3recomp_runtime PRIVATE "${PS3RECOMP_DIR}/libs/input")
 get_target_property(_next_ppu MyGameRecomp SOURCES)
 list(REMOVE_ITEM _next_ppu "${PS3RECOMP_DIR}/runtime/ppu/ppu_loader.cpp")
 get_target_property(_next_old_ppu MyGameRecomp SOURCES)
