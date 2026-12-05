@@ -1,5 +1,5 @@
 {
-  "version": "0.1.12",
+  "version": "0.1.13",
   "impact": "launcher",
-  "notes": "Next prioritizes direct Linux gamepads over Steam virtual devices, attempts scoped exclusive gamepad access, disables keyboard merging while a pad is present, and logs device selection. Preserves Classic guest protocol and SDL3 fallback. Rebuild Next runtime once. Compilation and physical behavior on Claw not yet verified."
+  "notes": "Launcher only: preserve real HOME/XDG desktop session environment like Classic and positional SDL button labels; log Steam context. Guest disc/HDD/savedata and RSX state remain isolated. Compatible with the 0.1.12 Next binary; no rebuild needed. Steam desktop layout itself is not changed."
 }
