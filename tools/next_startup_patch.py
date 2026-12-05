@@ -38,8 +38,11 @@ def prepare(sdk,port):
     write(root/"sys_memory.c",mem)
     write(root/"ppu_loader.cpp",loader)
     pad=(sdk/"libs/input/cellPad.c").read_text()
-    from next_controller_patch import transform
-    write(root/"cellPad.c",transform(pad))
+    from next_classic_pad import transform, PROFILE
+    classic=sdk.parent/"ps3recomp"/"libs/input/cellPad.c"
+    if not classic.is_file():
+        raise ValueError("Classic controller source missing; run Setup tools")
+    write(root/"cellPad.c",transform(pad,classic.read_text()))
     cmake=port/"CMakeLists.txt"
     marker="# Skyforged Next startup overlay v1"
     original=cmake.read_text().split(marker)[0].rstrip()
@@ -71,4 +74,4 @@ list(APPEND _next_ppu "${CMAKE_CURRENT_LIST_DIR}/next_startup_overlay/ppu_loader
 set_property(TARGET MyGameRecomp PROPERTY SOURCES "${_next_ppu}")
 target_include_directories(MyGameRecomp PRIVATE "${PS3RECOMP_DIR}/runtime/ppu")
 ''')
-    return {"profile":"next-hs-memory-v1","syscalls":[341,342,352],"controller":"next-sdl3-evdev-packet-v2"}
+    return {"profile":"next-hs-memory-v1","syscalls":[341,342,352],"controller":PROFILE}
