@@ -19,6 +19,8 @@ def launch(run,elf,seconds,driver):
     binary=run/"runtime_build_next"/"MyGameRecomp"
     if not (status.get("linked") and status.get("next_vulkan_direct") and status.get("revision")==NEXT_PIN and status.get("result")=="completed" and binary.is_file() and os.access(binary,os.X_OK)):
         raise ValueError("Build Next Runtime again with 0.1.1 before launching")
+    if status.get("startup_patch",{}).get("controller")!="next-sdl3-evdev-packet-v2":
+        raise ValueError("Build Next Runtime again with 0.1.10 before launching")
     source=run/"asset-test"
     if not (source/"ready.json").is_file():
         raise ValueError("Prepare asset test copy first")
@@ -140,8 +142,12 @@ def launch(run,elf,seconds,driver):
     counts=Counter()
     evidence=[]
     pad_evidence=[]
+    packet_evidence=[]
     with (out/"boot.log").open(errors="replace") as log:
         for line in log:
+            if "[cellPad] guest packet" in line or "[cellPad] physical input" in line:
+                if len(packet_evidence)<140:
+                    packet_evidence.append(line.rstrip()[:1000])
             if "[cellPad]" in line and len(pad_evidence)<100:
                 pad_evidence.append(line.rstrip()[:1000])
             if "[HOTREAD8]" in line:
@@ -159,7 +165,7 @@ def launch(run,elf,seconds,driver):
             if any(k in line for k in ("[next-vm]","[VK] device:","backend init","[fs] open","global.wad","[null-read]","[null-write]","ERROR","[sky-memory]")) and len(evidence)<180:
                 evidence.append(line.rstrip()[:1000])
     report["diagnostic_counts"]=dict(counts)
-    (out/"boot-summary.txt").write_text(json.dumps(report,indent=2)+"\n\n"+"\n".join(evidence)+"\n\nController:\n"+"\n".join(pad_evidence)+"\n")
+    (out/"boot-summary.txt").write_text(json.dumps(report,indent=2)+"\n\n"+"\n".join(evidence)+"\n\nController:\n"+"\n".join(pad_evidence)+"\n\nInput packets:\n"+"\n".join(packet_evidence)+"\n")
     print("Next compact diagnostics: "+str(out/"boot-summary.txt"),flush=True)
     (out/"next_boot_status.json").write_text(json.dumps(report,indent=2))
     print(json.dumps(report),flush=True)
