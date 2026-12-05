@@ -304,6 +304,11 @@ const unsigned char* g_spu_coh_bits = nullptr;
         commands=json.loads((build_dir/"compile_commands.json").read_text())
         if not any("PS3RECOMP_RSX_HAL_SPV=1" in row.get("command","") for row in commands if "rsxc_vk.c" in row.get("file","")):
             raise RuntimeError("Next Vulkan shader compiler missing; refusing unusable build")
+        pad_sources=[Path(row["file"]).resolve() for row in commands
+                     if Path(row.get("file","")).name=="cellPad.c"]
+        if pad_sources!=[(NEXT/"libs/input/cellPad.c").resolve()]:
+            raise RuntimeError("Next build must use exactly the pinned native Soulbrandt cellPad source")
+        report["native_pad_source_verified"]=True
         report["next_vulkan_direct"]=True
         progress(2,4,"Compile Next SDK")
         run_logged([cmake,"--build",str(build_dir),"--parallel",str(choose(jobs)["runtime_jobs"]),"--target","ps3recomp_runtime"],run/"next_sdk_build.log")
