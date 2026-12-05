@@ -1,5 +1,5 @@
 {
-  "version": "0.1.1",
+  "version": "0.1.2",
   "impact": "launcher",
-  "notes": "Experimental direct Next Vulkan HAL routing; require SPIR-V compiler, isolated Next boot and launch buttons. Rebuild Next once before launch; Classic runtime untouched. Next gameplay unverified."
+  "notes": "Next SPU_DIRECT compatibility via conservative trampoline fallback; preserves guest PC and bounded host stack. Classic untouched. Retry Next build; final linking and gameplay remain unverified."
 }
