@@ -19,8 +19,8 @@ def launch(run,elf,seconds,driver):
     binary=run/"runtime_build_next"/"MyGameRecomp"
     if not (status.get("linked") and status.get("next_vulkan_direct") and status.get("revision")==NEXT_PIN and status.get("result")=="completed" and binary.is_file() and os.access(binary,os.X_OK)):
         raise ValueError("Build Next Runtime again with 0.1.1 before launching")
-    if status.get("startup_patch",{}).get("controller")!="classic-pad-direct-v2":
-        raise ValueError("Build Next Runtime again with 0.1.12 before launching")
+    if status.get("startup_patch",{}).get("controller")!="soulbrandt-native-v1":
+        raise ValueError("Build Next Runtime again with 0.1.14 before launching")
     source=run/"asset-test"
     if not (source/"ready.json").is_file():
         raise ValueError("Prepare asset test copy first")
@@ -113,9 +113,14 @@ def launch(run,elf,seconds,driver):
     env["SDL_GAMEPAD_USE_BUTTON_LABELS"]="0"
     env["PAD_FOCUS_ONLY"]="0"
     env["PAD_KEYBOARD_WITH_PAD"]="0"
-    # Keep a reversible diagnostic opt-out for exclusive gamepad access.
-    if os.environ.get("SKY_EVDEV_NO_GRAB")=="1":
-        env["SKY_EVDEV_NO_GRAB"]="1"
+    # Soulbrandt defaults: follow the last-used controller, or a named
+    # device supplied by the user. Leave the game-specific anti-deadzone alone.
+    env.setdefault("PAD_CONTROLLER","auto")
+    env["PAD_FOLLOW"]="1"
+    env["PAD_GLYPH_LOG"]="1"
+    env.pop("PAD_ALWAYS_CHANGE",None)
+    host_input_context["pad_controller"]=env["PAD_CONTROLLER"]
+    host_input_context["pad_follow"]=True
     candidates={}
     for p in (p for root in (out/"disc",out/"hdd0") for p in root.rglob("*")):
         if p.is_file() and p.name.lower() in expected:
@@ -159,8 +164,16 @@ def launch(run,elf,seconds,driver):
     evidence=[]
     pad_evidence=[]
     packet_evidence=[]
+    host_evidence=[]
     with (out/"boot.log").open(errors="replace") as log:
         for line in log:
+            if "[next-input]" in line:
+                if "guest reads=" in line:
+                    counts["input_samples"]+=1
+                    if len(host_evidence)<10 or counts["input_samples"]%10==0:
+                        host_evidence.append(line.rstrip()[:1000])
+                else:
+                    host_evidence.append(line.rstrip()[:1000])
             if any(k in line for k in ("[cellPad] guest packet","[cellPad] physical input","[cellPad] direct candidate","[cellPad] direct grab","[cellPad] evdev controller")):
                 if len(packet_evidence)<140:
                     packet_evidence.append(line.rstrip()[:1000])
@@ -181,7 +194,7 @@ def launch(run,elf,seconds,driver):
             if any(k in line for k in ("[next-vm]","[VK] device:","backend init","[fs] open","global.wad","[null-read]","[null-write]","ERROR","[sky-memory]")) and len(evidence)<180:
                 evidence.append(line.rstrip()[:1000])
     report["diagnostic_counts"]=dict(counts)
-    (out/"boot-summary.txt").write_text(json.dumps(report,indent=2)+"\n\n"+"\n".join(evidence)+"\n\nController:\n"+"\n".join(pad_evidence)+"\n\nInput packets:\n"+"\n".join(packet_evidence)+"\n")
+    (out/"boot-summary.txt").write_text(json.dumps(report,indent=2)+"\n\n"+"\n".join(evidence)+"\n\nController:\n"+"\n".join(pad_evidence)+"\n\nInput packets:\n"+"\n".join(packet_evidence)+"\n\nNative host and guest input:\n"+"\n".join(host_evidence)+"\n")
     print("Next compact diagnostics: "+str(out/"boot-summary.txt"),flush=True)
     (out/"next_boot_status.json").write_text(json.dumps(report,indent=2))
     print(json.dumps(report),flush=True)
