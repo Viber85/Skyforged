@@ -172,6 +172,19 @@ def build(run,jobs):
 """
             # Macro may precede includes: its names resolve only at expansion.
             src.write_text(compat+code)
+        # Classic lifted memory fast paths are not part of the Next ABI.
+        # Keep both switches disabled so all accesses go through Next's
+        # own out-of-line memory helpers, including reservation handling.
+        # g_spu_coh_bits is never consulted by the disabled store path.
+        compat_cpp=port/"generated"/"next_memory_compat.cpp"
+        compat_code="""extern "C" {
+int vm_inline_ok = 0;
+int vm_inline_st_ok = 0;
+const unsigned char* g_spu_coh_bits = nullptr;
+}
+"""
+        if not compat_cpp.exists() or compat_cpp.read_text()!=compat_code:
+            compat_cpp.write_text(compat_code)
         progress(1,4,"Configure Next Vulkan HAL")
         wrapper=cmake_git_wrapper(port)
         args=[cmake,"-S",str(port),"-B",str(build_dir),
