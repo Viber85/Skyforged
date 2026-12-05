@@ -95,6 +95,9 @@ def launch(run,elf,seconds,driver):
             restored.append(name)
     print("Next update shaders restored: "+json.dumps(restored),flush=True)
     env["PS3_VERBOSE"]="0"
+    env["PAD_TRACE"]="1"
+    env["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"]="1"
+    env["PAD_FOCUS_ONLY"]="0"
     candidates={}
     for p in (p for root in (out/"disc",out/"hdd0") for p in root.rglob("*")):
         if p.is_file() and p.name.lower() in expected:
@@ -136,8 +139,11 @@ def launch(run,elf,seconds,driver):
         report["software_vulkan"]=any("llvmpipe" in line.lower() or "lavapipe" in line.lower() for line in report["gpu_devices"])
     counts=Counter()
     evidence=[]
+    pad_evidence=[]
     with (out/"boot.log").open(errors="replace") as log:
         for line in log:
+            if "[cellPad]" in line and len(pad_evidence)<100:
+                pad_evidence.append(line.rstrip()[:1000])
             if "[HOTREAD8]" in line:
                 counts["HOTREAD8"]+=1
                 continue
@@ -153,7 +159,7 @@ def launch(run,elf,seconds,driver):
             if any(k in line for k in ("[next-vm]","[VK] device:","backend init","[fs] open","global.wad","[null-read]","[null-write]","ERROR","[sky-memory]")) and len(evidence)<180:
                 evidence.append(line.rstrip()[:1000])
     report["diagnostic_counts"]=dict(counts)
-    (out/"boot-summary.txt").write_text(json.dumps(report,indent=2)+"\n\n"+"\n".join(evidence)+"\n")
+    (out/"boot-summary.txt").write_text(json.dumps(report,indent=2)+"\n\n"+"\n".join(evidence)+"\n\nController:\n"+"\n".join(pad_evidence)+"\n")
     print("Next compact diagnostics: "+str(out/"boot-summary.txt"),flush=True)
     (out/"next_boot_status.json").write_text(json.dumps(report,indent=2))
     print(json.dumps(report),flush=True)
