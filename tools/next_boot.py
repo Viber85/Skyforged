@@ -45,10 +45,20 @@ def launch(run,elf,seconds,driver):
         PS3_HDD1_ROOT=str(out/"cache"),PS3_DEV_FLASH=str(out/"flash"),
         PS3_SAVEDATA_ROOT=str(out/"savedata"),PS3_GAMEDATA_ROOT=str(out/"hdd0"/"game"),
         RSX_STATE_DIR=str(out/"state"),RSX_BACKEND="vulkan",
-        HOME=str(out/"home"),XDG_CACHE_HOME=str(out/"xdg-cache"),
-        XDG_CONFIG_HOME=str(out/"xdg-config"),XDG_DATA_HOME=str(out/"xdg-data"),
         PS3_TITLE="Skyforged Next",SDL_VIDEO_DRIVER=driver if driver!="auto" else "",
         PS3_STDIO_UNBUFFERED="1")
+    # Keep the actual desktop session paths, just as Classic does. SDL and
+    # Steam may use those paths to discover the user's controller configuration.
+    # Guest disc, HDD, savedata and RSX state remain explicitly isolated above.
+    host_input_context={
+        "home_preserved":env.get("HOME")==os.environ.get("HOME"),
+        "xdg_preserved":all(env.get(k)==os.environ.get(k) for k in
+            ("XDG_RUNTIME_DIR","XDG_CONFIG_HOME","XDG_DATA_HOME","XDG_CACHE_HOME")),
+        "steam_appid_present":bool(env.get("SteamAppId") or env.get("SteamGameId")),
+        "steam_deck_env":bool(env.get("SteamDeck")),
+        "gamepad_ui_env":bool(env.get("STEAM_GAMEPADUI")),
+    }
+    print("Next host input context: "+json.dumps(host_input_context),flush=True)
     if driver=="auto":
         env.pop("SDL_VIDEO_DRIVER",None)
         env.pop("SDL_VIDEODRIVER",None)
@@ -99,6 +109,8 @@ def launch(run,elf,seconds,driver):
     env["PS3_VERBOSE"]="0"
     env["PAD_TRACE"]="1"
     env["SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"]="1"
+    env["SDL_GAMECONTROLLER_USE_BUTTON_LABELS"]="0"
+    env["SDL_GAMEPAD_USE_BUTTON_LABELS"]="0"
     env["PAD_FOCUS_ONLY"]="0"
     env["PAD_KEYBOARD_WITH_PAD"]="0"
     # Keep a reversible diagnostic opt-out for exclusive gamepad access.
@@ -113,7 +125,7 @@ def launch(run,elf,seconds,driver):
     (out/"next_asset_check.json").write_text(json.dumps(assets,indent=2))
     print("Next GPU selection: "+json.dumps(gpu_info),flush=True)
     print("Next shader asset check: "+json.dumps(assets),flush=True)
-    report={"gpu_selection":gpu_info,"shader_assets":assets,"restored_shaders":restored,"runtime":"next","revision":NEXT_PIN,"renderer_requested":"Vulkan HAL",
+    report={"host_input_context":host_input_context,"gpu_selection":gpu_info,"shader_assets":assets,"restored_shaders":restored,"runtime":"next","revision":NEXT_PIN,"renderer_requested":"Vulkan HAL",
             "renderer_initialized":False,"library_info":libs,"seconds":seconds}
     with (out/"boot.log").open("w") as log:
         proc=subprocess.Popen([str(binary),str(elf)],cwd=out,env=env,stdout=log,stderr=subprocess.STDOUT)
