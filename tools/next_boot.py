@@ -19,8 +19,8 @@ def launch(run,elf,seconds,driver):
     binary=run/"runtime_build_next"/"MyGameRecomp"
     if not (status.get("linked") and status.get("next_vulkan_direct") and status.get("revision")==NEXT_PIN and status.get("result")=="completed" and binary.is_file() and os.access(binary,os.X_OK)):
         raise ValueError("Build Next Runtime again with 0.1.1 before launching")
-    if status.get("startup_patch",{}).get("controller")!="next-sdl3-evdev-packet-v2":
-        raise ValueError("Build Next Runtime again with 0.1.10 before launching")
+    if status.get("startup_patch",{}).get("controller")!="classic-pad-guest-v1":
+        raise ValueError("Build Next Runtime again with 0.1.11 before launching")
     source=run/"asset-test"
     if not (source/"ready.json").is_file():
         raise ValueError("Prepare asset test copy first")
