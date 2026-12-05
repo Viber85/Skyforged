@@ -69,7 +69,8 @@ def soulbrandt_boot(source):
 static void next_host_input_probe(void)
 {
     static ULONGLONG last_sample = 0, last_stats = 0;
-    static unsigned old_buttons[8] = {}, old_count = 0, reports = 0;
+    static unsigned old_buttons[8] = {}, old_count = ~0u, reports = 0;
+    static unsigned old_guest_buttons = ~0u, guest_reports = 0;
     static unsigned old_reads = 0, old_empty = 0;
     const ULONGLONG now = GetTickCount64();
     if (last_sample && now - last_sample < 32) return;
@@ -90,6 +91,13 @@ static void next_host_input_probe(void)
         old_buttons[i] = pads[i].buttons;
     }
     for (int i = n; i < 8; ++i) old_buttons[i] = 0;
+    const unsigned guest_buttons = g_pad0_buttons;
+    if (guest_buttons != old_guest_buttons && guest_reports < 120) {
+        ++guest_reports;
+        fprintf(stderr, "[next-input] guest transition buttons=0x%04X reads=%u flips=%u presents=%u\n",
+                guest_buttons, g_pad0_reads, cellGcm_flip_request_count(), ppu_boot_frames_presented());
+        old_guest_buttons = guest_buttons;
+    }
     if (!last_stats || now - last_stats >= 1000) {
         const unsigned reads = g_pad0_reads, empty = g_pad0_empty_reads;
         fprintf(stderr, "[next-input] guest reads=%u empty=%u buttons=0x%04X stick=0x%04X flips=%u presents=%u\n",
