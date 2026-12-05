@@ -1,5 +1,5 @@
 {
-  "version": "0.1.5",
+  "version": "0.1.6",
   "impact": "launcher",
-  "notes": "Next boot: prefer host RADV via Classic helper, report actual GPU and reject software Vulkan as successful boot, inventory eight missing shader assets including case-insensitive filename matches. No runtime rebuild required; Classic unchanged."
+  "notes": "Next-only isolated libiconv dependency; avoid portable prefix LD_LIBRARY_PATH shadowing host RADV dependencies. No rebuild needed. Shader asset issue remains under investigation."
 }
